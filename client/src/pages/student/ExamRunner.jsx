@@ -15,6 +15,14 @@ import {
   RotateCcw,
 } from 'lucide-react';
 
+const hasAnswer = (answer) => typeof answer === 'string' ? Boolean(answer.trim()) : answer != null && answer !== -1;
+
+const buildAnswerPayload = (answers) => Object.entries(answers)
+  .filter(([, answer]) => hasAnswer(answer))
+  .map(([questionId, answer]) => typeof answer === 'string'
+    ? { questionId, textAnswer: answer }
+    : { questionId, selectedOption: answer });
+
 const ExamRunner = () => {
   const { attemptId } = useParams();
   const navigate = useNavigate();
@@ -28,8 +36,11 @@ const ExamRunner = () => {
   const [selectedSection, setSelectedSection] = useState('all');
   const [currentQIndex, setCurrentQIndex] = useState(0);
 
-  // Answers Map: { [questionId]: selectedOption (0, 1, 2, 3) }
   const [answers, setAnswers] = useState({});
+  const latestAnswers = useRef({});
+  const saveTimer = useRef(null);
+  const saveQueue = useRef(Promise.resolve());
+  const submitInProgress = useRef(false);
   const [flagged, setFlagged] = useState({});
   const [savingStatus, setSavingStatus] = useState('All changes saved');
 
@@ -65,13 +76,14 @@ const ExamRunner = () => {
 
           // Populate previously saved draft answers
           const ansMap = {};
-          if (res.data.savedAnswers && Array.isArray(res.data.savedAnswers)) {
-            res.data.savedAnswers.forEach((a) => {
-              if (a.questionId && a.selectedOption !== null && a.selectedOption !== undefined) {
-                ansMap[String(a.questionId)] = a.selectedOption;
-              }
-            });
+          const questionTypes = new Map((res.data.questions || []).map((question) => [String(question._id), question.questionType]));
+          for (const saved of res.data.savedAnswers || []) {
+            const questionId = String(saved.questionId);
+            if (!questionTypes.has(questionId)) continue;
+            const answer = questionTypes.get(questionId) === 'fill-in-the-blank' ? saved.textAnswer : saved.selectedOption;
+            if (hasAnswer(answer)) ansMap[questionId] = answer;
           }
+          latestAnswers.current = ansMap;
           setAnswers(ansMap);
         }
       } catch (err) {
@@ -82,6 +94,7 @@ const ExamRunner = () => {
     };
 
     fetchAttempt();
+    return () => clearTimeout(saveTimer.current);
   }, [attemptId]);
 
   // Countdown Timer Hook
@@ -95,51 +108,37 @@ const ExamRunner = () => {
 
       if (diff <= 0) {
         clearInterval(interval);
-        handleAutoSubmit();
+        handleSubmitExam();
       }
     }, 1000);
 
     return () => clearInterval(interval);
   }, [deadline]);
 
-  // Auto-save draft answers to server
-  const saveAnswersToServer = async (currentAnswers) => {
-    try {
-      setSavingStatus('Saving draft...');
-      const payload = Object.entries(currentAnswers).map(([qId, opt]) => ({
-        questionId: qId,
-        selectedOption: opt,
-      }));
-
-      await axiosClient.post(`/exams/save-answers/${attemptId}`, {
-        answers: payload,
+  const scheduleDraftSave = (currentAnswers, delay = 450) => {
+    clearTimeout(saveTimer.current);
+    setSavingStatus('Saving draft...');
+    saveTimer.current = setTimeout(() => {
+      saveQueue.current = saveQueue.current.then(async () => {
+        if (submitInProgress.current || currentAnswers !== latestAnswers.current) return;
+        try {
+          await axiosClient.post(`/exams/save-answers/${attemptId}`, { answers: buildAnswerPayload(currentAnswers) });
+          if (currentAnswers === latestAnswers.current) setSavingStatus('All changes saved');
+        } catch {
+          if (currentAnswers === latestAnswers.current && !submitInProgress.current) setSavingStatus('Draft save failed');
+        }
       });
-      setSavingStatus('All changes saved');
-    } catch (err) {
-      setSavingStatus('Save error (will retry)');
-    }
+    }, delay);
   };
 
-  const handleSelectOption = (optIndex) => {
-    const activeQ = questions[currentQIndex];
-    if (!activeQ) return;
-
-    const updated = {
-      ...answers,
-      [String(activeQ._id)]: optIndex,
-    };
+  const handleAnswerChange = (value) => {
+    const questionId = String(questions[currentQIndex]._id);
+    const updated = { ...latestAnswers.current };
+    if (value === undefined) delete updated[questionId];
+    else updated[questionId] = value;
+    latestAnswers.current = updated;
     setAnswers(updated);
-    saveAnswersToServer(updated);
-  };
-
-  const handleClearSelection = () => {
-    const activeQ = questions[currentQIndex];
-    if (!activeQ) return;
-
-    const updated = { ...answers };
-    delete updated[String(activeQ._id)];
-    setAnswers(updated);
-    saveAnswersToServer(updated);
+    scheduleDraftSave(updated, typeof value === 'string' ? 450 : 0);
   };
 
   const handleToggleFlag = () => {
@@ -153,32 +152,28 @@ const ExamRunner = () => {
   };
 
   // Submit Exam
-  const handleSubmitExam = async (isAuto = false) => {
+  const handleSubmitExam = async () => {
+    if (submitInProgress.current) return;
+    submitInProgress.current = true;
+    clearTimeout(saveTimer.current);
     try {
       setSubmitting(true);
       setError('');
 
-      const payload = Object.entries(answers).map(([qId, opt]) => ({
-        questionId: qId,
-        selectedOption: opt,
-      }));
-
       const res = await axiosClient.post(`/exams/submit/${attemptId}`, {
-        answers: payload,
+        answers: buildAnswerPayload(latestAnswers.current),
       });
 
       if (res.data.success) {
         navigate(`/student/exam-result/${attemptId}`);
       }
     } catch (err) {
+      submitInProgress.current = false;
+      scheduleDraftSave(latestAnswers.current, 0);
       setError(err.response?.data?.message || 'Failed to submit examination');
       setSubmitting(false);
       setShowSubmitModal(false);
     }
-  };
-
-  const handleAutoSubmit = () => {
-    handleSubmitExam(true);
   };
 
   if (loading) return <LoadingSpinner text="Starting exam environment..." />;
@@ -190,7 +185,8 @@ const ExamRunner = () => {
   };
 
   const currentQ = questions[currentQIndex];
-  const answeredCount = Object.keys(answers).length;
+  const isFillIn = currentQ?.questionType === 'fill-in-the-blank';
+  const answeredCount = Object.values(answers).filter(hasAnswer).length;
   const unansweredCount = Math.max(0, questions.length - answeredCount);
   const isUrgent = remainingSeconds < 300; // less than 5 minutes
 
@@ -213,7 +209,7 @@ const ExamRunner = () => {
 
           <div className="d-flex align-items-center gap-3">
             {/* Save Status Indicator */}
-            <span className="small text-muted d-none d-md-inline">{savingStatus}</span>
+            <span className="small text-muted" role="status">{savingStatus}</span>
 
             {/* Synchronized Timer */}
             <div className={`timer-box d-flex align-items-center gap-2 ${!isUrgent ? 'timer-normal' : ''}`}>
@@ -283,36 +279,53 @@ const ExamRunner = () => {
                   {currentQ.questionText}
                 </h5>
 
-                {/* 4 Multiple Choice Options */}
-                <div className="d-flex flex-column gap-3 mb-4">
-                  {currentQ.options?.map((opt, optIdx) => {
-                    const isSelected = answers[String(currentQ._id)] === optIdx;
+                {isFillIn ? (
+                  <div className="mb-4">
+                    <label htmlFor="exam-text-answer" className="form-label fw-semibold">Your answer</label>
+                    <input
+                      key={currentQ._id}
+                      id="exam-text-answer"
+                      type="text"
+                      className="form-control"
+                      value={answers[String(currentQ._id)] ?? ''}
+                      onChange={(event) => handleAnswerChange(event.target.value)}
+                      maxLength={500}
+                      autoComplete="off"
+                      disabled={submitting}
+                    />
+                  </div>
+                ) : (
+                  <div className="d-flex flex-column gap-3 mb-4">
+                    {currentQ.options?.map((opt, optIdx) => {
+                      const isSelected = answers[String(currentQ._id)] === optIdx;
 
-                    return (
-                      <div
-                        key={optIdx}
-                        className={`option-card d-flex align-items-center gap-3 ${isSelected ? 'selected' : ''}`}
-                        onClick={() => handleSelectOption(optIdx)}
-                      >
-                        <div className="form-check">
-                          <input
-                            className="form-check-input mt-0"
-                            type="radio"
-                            name={`q_${currentQ._id}`}
-                            checked={isSelected}
-                            onChange={() => handleSelectOption(optIdx)}
-                          />
+                      return (
+                        <div
+                          key={optIdx}
+                          className={`option-card d-flex align-items-center gap-3 ${isSelected ? 'selected' : ''}`}
+                          onClick={() => !submitInProgress.current && handleAnswerChange(optIdx)}
+                        >
+                          <div className="form-check">
+                            <input
+                              className="form-check-input mt-0"
+                              type="radio"
+                              name={`q_${currentQ._id}`}
+                              checked={isSelected}
+                              onChange={() => handleAnswerChange(optIdx)}
+                              disabled={submitting}
+                            />
+                          </div>
+                          <div className="d-flex align-items-center gap-2">
+                            <span className="fw-bold text-muted" style={{ minWidth: 20 }}>
+                              {String.fromCharCode(65 + optIdx)}.
+                            </span>
+                            <span className="text-dark">{opt}</span>
+                          </div>
                         </div>
-                        <div className="d-flex align-items-center gap-2">
-                          <span className="fw-bold text-muted" style={{ minWidth: 20 }}>
-                            {String.fromCharCode(65 + optIdx)}.
-                          </span>
-                          <span className="text-dark">{opt}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {/* Controls Bar */}
                 <div className="d-flex justify-content-between align-items-center pt-3 border-top">
@@ -321,9 +334,10 @@ const ExamRunner = () => {
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
-                        onClick={handleClearSelection}
+                        onClick={() => handleAnswerChange(undefined)}
+                        disabled={submitting}
                       >
-                        <RotateCcw size={14} /> Clear Selection
+                        <RotateCcw size={14} /> {isFillIn ? 'Clear Answer' : 'Clear Selection'}
                       </button>
                     )}
                   </div>
@@ -426,7 +440,7 @@ const ExamRunner = () => {
               {/* Grid of question buttons */}
               <div className="d-flex flex-wrap gap-2 mb-4">
                 {questions.map((q, idx) => {
-                  const isAnswered = answers[String(q._id)] !== undefined;
+                  const isAnswered = hasAnswer(answers[String(q._id)]);
                   const isCurrent = currentQIndex === idx;
                   const isFlagged = flagged[String(q._id)];
                   const isMatchedSection =
@@ -513,7 +527,7 @@ const ExamRunner = () => {
                 <button
                   type="button"
                   className="btn btn-primary-custom"
-                  onClick={() => handleSubmitExam(false)}
+                  onClick={handleSubmitExam}
                   disabled={submitting}
                 >
                   {submitting ? 'Submitting & Evaluating...' : 'Confirm Submission'}

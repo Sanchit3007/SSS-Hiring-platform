@@ -81,7 +81,7 @@ const QuestionPapers = () => {
       <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
           <h2 className="fw-bold mb-1">Question Papers</h2>
-          <p className="text-muted small mb-0">Design and publish subject-wise multiple choice assessments</p>
+          <p className="text-muted small mb-0">Create and publish subject-wise assessments</p>
         </div>
         <div className="d-flex flex-wrap gap-2">
           <Link to="/admin/question-papers/create" className="btn btn-primary-custom d-flex align-items-center gap-2">

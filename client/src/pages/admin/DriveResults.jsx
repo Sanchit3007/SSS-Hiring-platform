@@ -84,7 +84,7 @@ const DriveResults = () => {
       setLoadingAttempt(true);
       const res = await axiosClient.get(`/results/attempt/${attemptId}`);
       if (res.data.success) {
-        setInspectAttempt(res.data.attempt);
+        setInspectAttempt({ ...res.data.attempt, questionResults: res.data.questionResults });
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load attempt details');
@@ -263,7 +263,9 @@ const DriveResults = () => {
                       (a) => String(a.questionId) === String(q._id)
                     );
                     const selectedOpt = studentAns?.selectedOption;
-                    const isCorrect = selectedOpt !== undefined && Number(selectedOpt) === Number(q.correctAnswer);
+                    const evaluation = inspectAttempt.questionResults?.[idx];
+                    const isCorrect = evaluation?.status === 'correct';
+                    const marksAwarded = evaluation?.marksAwarded ?? 0;
 
                     return (
                       <div key={idx} className="p-3 border rounded-3 bg-light">
@@ -285,31 +287,44 @@ const DriveResults = () => {
                               )}
                             </div>
                           </div>
-                          <span className={`badge ${isCorrect ? 'bg-success' : 'bg-danger'}`}>
-                            {isCorrect ? `+${q.marks} Marks` : '0 Marks'}
+                          <span className={`badge ${isCorrect ? 'bg-success' : evaluation?.status === 'unanswered' ? 'bg-secondary' : 'bg-danger'}`}>
+                            {marksAwarded > 0 ? '+' : ''}{marksAwarded} Marks
                           </span>
                         </div>
 
-                        <div className="row g-2 my-2">
-                          {q.options?.map((opt, optIdx) => {
-                            const isChosenByStudent = selectedOpt === optIdx;
-                            const isAnswerKey = q.correctAnswer === optIdx;
+                        {q.questionType === 'fill-in-the-blank' ? (
+                          <dl className="small text-break mt-3 mb-0">
+                            <dt>Student answer</dt>
+                            <dd>{studentAns?.textAnswer || 'Unanswered'}</dd>
+                            <dt>Accepted answers</dt>
+                            <dd className="mb-0">
+                              <ul className="mb-0">
+                                {q.acceptedAnswers?.map((answer, index) => <li key={index}>{answer}</li>)}
+                              </ul>
+                            </dd>
+                          </dl>
+                        ) : (
+                          <div className="row g-2 my-2">
+                            {q.options?.map((opt, optIdx) => {
+                              const isChosenByStudent = selectedOpt === optIdx;
+                              const isAnswerKey = q.correctAnswer === optIdx;
 
-                            let bgClass = 'bg-white';
-                            if (isAnswerKey) bgClass = 'bg-success-subtle border-success text-success fw-bold';
-                            else if (isChosenByStudent && !isAnswerKey) bgClass = 'bg-danger-subtle border-danger text-danger';
+                              let bgClass = 'bg-white';
+                              if (isAnswerKey) bgClass = 'bg-success-subtle border-success text-success fw-bold';
+                              else if (isChosenByStudent && !isAnswerKey) bgClass = 'bg-danger-subtle border-danger text-danger';
 
-                            return (
-                              <div key={optIdx} className="col-md-6">
-                                <div className={`p-2 px-3 rounded-2 border small d-flex justify-content-between align-items-center ${bgClass}`}>
-                                  <span>{String.fromCharCode(65 + optIdx)}. {opt}</span>
-                                  {isChosenByStudent && <span className="badge bg-secondary">Student Answer</span>}
-                                  {isAnswerKey && !isChosenByStudent && <span className="badge bg-success">Correct Key</span>}
+                              return (
+                                <div key={optIdx} className="col-md-6">
+                                  <div className={`p-2 px-3 rounded-2 border small d-flex justify-content-between align-items-center ${bgClass}`}>
+                                    <span>{String.fromCharCode(65 + optIdx)}. {opt}</span>
+                                    {isChosenByStudent && <span className="badge bg-secondary">Student Answer</span>}
+                                    {isAnswerKey && !isChosenByStudent && <span className="badge bg-success">Correct Key</span>}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
-                        </div>
+                              );
+                            })}
+                          </div>
+                        )}
 
                         {q.explanation && (
                           <div className="small text-muted mt-2">

@@ -1,6 +1,11 @@
 const mongoose = require('mongoose');
 
 const questionSchema = new mongoose.Schema({
+  questionType: {
+    type: String,
+    enum: ['multiple-choice', 'fill-in-the-blank'],
+    default: 'multiple-choice',
+  },
   questionText: {
     type: String,
     required: [true, 'Question text is required'],
@@ -10,7 +15,7 @@ const questionSchema = new mongoose.Schema({
     type: [String],
     validate: {
       validator: function (val) {
-        return Array.isArray(val) && val.length >= 2;
+        return this.questionType === 'fill-in-the-blank' || (Array.isArray(val) && val.length >= 2 && val.every((option) => option?.trim()));
       },
       message: 'Question must have at least 2 options (standard is 4)',
     },
@@ -18,8 +23,23 @@ const questionSchema = new mongoose.Schema({
   },
   correctAnswer: {
     type: Number, // index 0, 1, 2, 3 corresponding to options array
-    required: [true, 'Correct option index is required'],
+    required: [function () { return this.questionType !== 'fill-in-the-blank'; }, 'Correct option index is required'],
     min: [0, 'Index cannot be negative'],
+    validate: {
+      validator: function (value) {
+        return this.questionType === 'fill-in-the-blank' || (Number.isInteger(value) && value < (this.options?.length ?? 0));
+      },
+      message: 'Correct option must refer to an existing option',
+    },
+  },
+  acceptedAnswers: {
+    type: [{ type: String, trim: true, maxlength: 500 }],
+    validate: {
+      validator: function (answers) {
+        return this.questionType !== 'fill-in-the-blank' || (Array.isArray(answers) && answers.length > 0 && answers.every(Boolean));
+      },
+      message: 'Fill-in-the-blank questions require an accepted answer',
+    },
   },
   marks: {
     type: Number,

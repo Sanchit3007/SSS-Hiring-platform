@@ -1,6 +1,7 @@
 const ExamAttempt = require('../models/ExamAttempt');
 const RecruitmentDrive = require('../models/RecruitmentDrive');
 const CandidateProgress = require('../models/CandidateProgress');
+const { evaluateAnswer } = require('../services/examAnswers');
 
 /**
  * Get all exam results/attempts for a specific recruitment drive (Admin only)
@@ -130,9 +131,15 @@ const getAttemptDetail = async (req, res, next) => {
       student: attempt.student._id,
     });
 
+    const answers = new Map(attempt.answers.map((answer) => [String(answer.questionId), answer]));
+    const questionResults = (attempt.paperSnapshot?.questions || []).map((question) =>
+      evaluateAnswer(question, answers.get(String(question._id)), attempt.paperSnapshot)
+    );
+
     res.status(200).json({
       success: true,
       attempt,
+      questionResults,
       candidateProgress: progress,
     });
   } catch (err) {

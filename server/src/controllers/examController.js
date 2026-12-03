@@ -5,6 +5,7 @@ const QuestionPaper = require('../models/QuestionPaper');
 const ExamAttempt = require('../models/ExamAttempt');
 const CandidateProgress = require('../models/CandidateProgress');
 const { logActivity } = require('../services/activityLogger');
+const { evaluateAnswer, prepareAttemptAnswers } = require('../services/examAnswers');
 
 /**
  * Sanitize questions for student client - removes correct answers and explanations!
@@ -13,6 +14,7 @@ const sanitizeQuestionsForStudent = (questions) => {
   return (questions || []).map((q) => ({
     _id: q._id,
     questionText: q.questionText,
+    questionType: q.questionType || 'multiple-choice',
     options: q.options,
     marks: q.marks,
     negativeMarks: q.negativeMarks,
@@ -57,8 +59,10 @@ const buildMultiPaperSnapshot = (drive) => {
         allQuestions.push({
           _id: q._id,
           questionText: q.questionText,
+          questionType: q.questionType,
           options: q.options,
           correctAnswer: q.correctAnswer,
+          acceptedAnswers: q.acceptedAnswers,
           marks: qMarks,
           negativeMarks: negMarks,
           order: globalOrder++,
@@ -98,12 +102,7 @@ const buildMultiPaperSnapshot = (drive) => {
  * Calculate scores based on attempt answers and paper snapshot
  */
 const calculateAttemptScore = (paperSnapshot, answers = []) => {
-  const answerMap = {};
-  answers.forEach((ans) => {
-    if (ans.questionId) {
-      answerMap[String(ans.questionId)] = ans.selectedOption;
-    }
-  });
+  const answerMap = new Map(answers.map((answer) => [String(answer.questionId), answer]));
 
   let totalMarks = 0;
   let earnedScore = 0;
@@ -111,30 +110,15 @@ const calculateAttemptScore = (paperSnapshot, answers = []) => {
   let wrongCount = 0;
   let unansweredCount = 0;
 
-  const negativeEnabled = paperSnapshot?.negativeMarking?.enabled;
-  const globalPenalty = paperSnapshot?.negativeMarking?.perQuestionPenalty || 0;
-
   paperSnapshot.questions.forEach((q) => {
     const qMarks = Number(q.marks) || 1;
     totalMarks += qMarks;
 
-    const studentChoice = answerMap[String(q._id)];
-
-    if (studentChoice === undefined || studentChoice === null || studentChoice === -1) {
-      unansweredCount++;
-    } else if (Number(studentChoice) === Number(q.correctAnswer)) {
-      earnedScore += qMarks;
-      correctCount++;
-    } else {
-      wrongCount++;
-      if (negativeEnabled || (Number(q.negativeMarks) > 0)) {
-        const penalty =
-          Number(q.negativeMarks) !== undefined && Number(q.negativeMarks) > 0
-            ? Number(q.negativeMarks)
-            : globalPenalty;
-        earnedScore -= penalty;
-      }
-    }
+    const { status, marksAwarded } = evaluateAnswer(q, answerMap.get(String(q._id)), paperSnapshot);
+    earnedScore += marksAwarded;
+    if (status === 'correct') correctCount++;
+    else if (status === 'wrong') wrongCount++;
+    else unansweredCount++;
   });
 
   // Ensure score is not negative
@@ -165,7 +149,7 @@ const getExamInstructions = async (req, res, next) => {
     const drive = await RecruitmentDrive.findById(driveId)
       .populate({
         path: 'selectedPapers',
-        select: 'title subject duration totalMarks passingMarks difficulty instructions negativeMarking questions',
+        select: 'title subject duration totalMarks passingMarks difficulty instructions negativeMarking questions.marks',
         populate: { path: 'subject', select: 'name code' },
       })
       .populate('createdBy', 'name');
@@ -548,19 +532,20 @@ const saveAnswers = async (req, res, next) => {
       });
     }
 
-    if (Array.isArray(answers)) {
-      attempt.answers = answers.map((a) => ({
-        questionId: a.questionId,
-        selectedOption: a.selectedOption,
-        answeredAt: new Date(),
-      }));
-      await attempt.save();
-    }
+    const prepared = Array.isArray(answers) ? prepareAttemptAnswers(attempt.paperSnapshot.questions, answers) : null;
+    if (!prepared) return res.status(400).json({ success: false, message: 'Invalid exam answers' });
+
+    const saved = await ExamAttempt.updateOne(
+      { _id: attempt._id, submissionStatus: 'in-progress', deadline: { $gte: new Date(now.getTime() - 15000) } },
+      { $set: { answers: prepared } },
+      { runValidators: true }
+    );
+    if (!saved.matchedCount) return res.status(409).json({ success: false, message: 'This attempt can no longer be updated' });
 
     res.status(200).json({
       success: true,
       message: 'Answers saved',
-      savedCount: attempt.answers.length,
+      savedCount: prepared.length,
     });
   } catch (err) {
     next(err);
@@ -609,11 +594,10 @@ const submitExam = async (req, res, next) => {
 
     // Update with final answers if provided
     if (Array.isArray(answers)) {
-      attempt.answers = answers.map((a) => ({
-        questionId: a.questionId,
-        selectedOption: a.selectedOption,
-        answeredAt: new Date(),
-      }));
+      const prepared = prepareAttemptAnswers(attempt.paperSnapshot.questions, answers);
+      if (!prepared) return res.status(400).json({ success: false, message: 'Invalid exam answers' });
+      attempt.answers = prepared;
+      attempt.markModified('answers');
     }
 
     const now = new Date();

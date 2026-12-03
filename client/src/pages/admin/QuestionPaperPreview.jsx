@@ -111,34 +111,43 @@ const QuestionPaperPreview = () => {
               </span>
             </div>
 
-            <div className="row g-2 my-2">
-              {q.options?.map((opt, optIndex) => {
-                const isCorrect = q.correctAnswer === optIndex;
-                return (
-                  <div key={optIndex} className="col-md-6">
-                    <div
-                      className={`p-3 rounded-3 border d-flex align-items-center justify-content-between ${
-                        isCorrect ? 'bg-success-subtle border-success' : 'bg-light'
-                      }`}
-                    >
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="fw-bold small text-muted">
-                          {String.fromCharCode(65 + optIndex)}.
-                        </span>
-                        <span className={`small ${isCorrect ? 'fw-bold text-success' : 'text-dark'}`}>
-                          {opt}
-                        </span>
+            {q.questionType === 'fill-in-the-blank' ? (
+              <div className="p-3 my-2 rounded-3 border bg-success-subtle text-break small">
+                <strong>Accepted answers</strong>
+                <ul className="mb-0 mt-1">
+                  {q.acceptedAnswers?.map((answer, index) => <li key={index}>{answer}</li>)}
+                </ul>
+              </div>
+            ) : (
+              <div className="row g-2 my-2">
+                {q.options?.map((opt, optIndex) => {
+                  const isCorrect = q.correctAnswer === optIndex;
+                  return (
+                    <div key={optIndex} className="col-md-6">
+                      <div
+                        className={`p-3 rounded-3 border d-flex align-items-center justify-content-between ${
+                          isCorrect ? 'bg-success-subtle border-success' : 'bg-light'
+                        }`}
+                      >
+                        <div className="d-flex align-items-center gap-2">
+                          <span className="fw-bold small text-muted">
+                            {String.fromCharCode(65 + optIndex)}.
+                          </span>
+                          <span className={`small ${isCorrect ? 'fw-bold text-success' : 'text-dark'}`}>
+                            {opt}
+                          </span>
+                        </div>
+                        {isCorrect && (
+                          <span className="badge bg-success text-white small d-flex align-items-center gap-1">
+                            <CheckCircle2 size={12} /> Correct
+                          </span>
+                        )}
                       </div>
-                      {isCorrect && (
-                        <span className="badge bg-success text-white small d-flex align-items-center gap-1">
-                          <CheckCircle2 size={12} /> Correct
-                        </span>
-                      )}
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
 
             {q.explanation && (
               <div className="p-2 bg-light rounded-2 mt-2 small text-muted">

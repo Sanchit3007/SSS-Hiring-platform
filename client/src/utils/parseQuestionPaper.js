@@ -1,8 +1,11 @@
 const questionStart = /^(?:(?:question|q\.?)\s*(?:no\.?\s*)?)?(\d{1,4})\s*(?:\.(?!\d)|[):\-])\s*(.*)$/i;
 const optionStart = /(?:^|\s)(?:\(([A-H])\)|([A-H])[.)])\s+(?=\S)/g;
-const answerStart = /^(?:(?:correct\s+)?(?:answer|option)|ans\.?)\s*(?::|\.|-|\bis\b)\s*(?:option\s+)?\(?([A-H])\b/i;
+const answerStart = /^(?:(?:correct\s+)?(?:answer|option)|ans\.?)\s*(?::|\.|-|\bis\b)\s*(.+)$/i;
+const optionAnswer = /^(?:option\s+)?\(?([A-H])\b/i;
 const answerKeyStart = /^(?:answers?\s*key|correct\s+(?:answers|options)|answers)\b\s*[:\-]?\s*(.*)$/i;
 const answerKeyEntry = /\b(?:Q\s*)?(\d{1,4})\s*(?:[.):=\-]\s*|\s+)\(?([A-H])\b/gi;
+const numberedKey = /(?:^|[\s;,])(?:Q\s*)?(\d{1,4})\s*[:.)=\-]\s*/gi;
+const fillInHeading = /\bfill[\s-]+in[\s-]+the[\s-]+blanks?\b/i;
 const marksAtEnd = /\s*(?:\(\s*(\d+(?:\.\d+)?)\s*(?:marks?|points?)\s*\)|\[\s*(\d+(?:\.\d+)?)\s*(?:marks?|points?)?\s*\])\s*$/i;
 const marksLine = /^(?:(?:marks?|points?)\s*[:=\-]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s+(?:marks?|points?))\s*$/i;
 const markedCorrect = /\s*[([]\s*correct\s*[)\]]\s*$/i;
@@ -32,6 +35,7 @@ export function parseQuestionPaper(text, filename) {
   let paperMarksPerQuestion;
   let sectionMarksPerQuestion;
   let inSection = false;
+  let fillInSection = false;
 
   for (const rawLine of text.split(/\r?\n/)) {
     let line = rawLine.trim();
@@ -40,19 +44,26 @@ export function parseQuestionPaper(text, filename) {
     const keyHeading = line.match(answerKeyStart);
     if (keyHeading) readingKey = true;
     if (readingKey) {
-      for (const [, number, letter] of (keyHeading ? keyHeading[1] : line).matchAll(answerKeyEntry)) {
+      const keyLine = keyHeading ? keyHeading[1] : line;
+      const numbered = [...keyLine.matchAll(numberedKey)];
+      const entries = numbered.length ? numbered.map((match, index) => [
+        match[1],
+        keyLine.slice(match.index + match[0].length, numbered[index + 1]?.index).replace(/[;,]\s*$/, '').trim(),
+      ]) : [...keyLine.matchAll(answerKeyEntry)].map(([, number, letter]) => [number, letter]);
+      for (const [number, answer] of entries) {
         const key = Number(number);
-        const answer = letter.toUpperCase();
-        answers.set(key, !answers.has(key) || answers.get(key) === answer ? answer : null);
+        answers.set(key, !answers.has(key) || answers.get(key)?.toLowerCase() === answer.toLowerCase() ? answer : null);
       }
       continue;
     }
 
     const start = line.match(questionStart);
-    const sectionHeading = /^(?:section|part)\s+(?:[A-Z]|\d+|[IVX]+)(?:$|\s|[.:-])/i.test(line);
+    const typeHeading = /^(?:fill[\s-]+in[\s-]+the[\s-]+blanks?|multiple[\s-]+choice(?:\s+questions)?)[.:]?$/i.test(line);
+    const sectionHeading = typeHeading || /^(?:section|part)\s+(?:[A-Z]|\d+|[IVX]+)(?:$|\s|[.:-])/i.test(line);
     const uniformMarks = start ? undefined : readUniformMarks(line);
     if (sectionHeading) {
       inSection = true;
+      fillInSection = fillInHeading.test(line);
       sectionMarksPerQuestion = uniformMarks;
       block = undefined;
     } else if (uniformMarks !== undefined) {
@@ -69,6 +80,7 @@ export function parseQuestionPaper(text, filename) {
         answers: new Set(),
         explanation: '',
         defaultMarks: sectionMarksPerQuestion ?? paperMarksPerQuestion,
+        fillInSection,
       };
       blocks.push(block);
       line = start[2];
@@ -79,7 +91,7 @@ export function parseQuestionPaper(text, filename) {
 
     const answer = line.match(answerStart);
     if (answer) {
-      block.answers.add(answer[1].toUpperCase());
+      block.answers.add(answer[1].trim());
       readingExplanation = false;
       currentOption = undefined;
       continue;
@@ -130,10 +142,6 @@ export function parseQuestionPaper(text, filename) {
     });
   }
 
-  if (!blocks.some(({ prompt, options }) => prompt && options.size >= 2)) {
-    throw new Error('No multiple-choice questions found. Use numbered questions with options labeled A., B., C., D. or (A), (B), (C), (D).');
-  }
-
   const seenNumbers = new Set();
   const repeatedNumbers = new Set();
   for (const { number } of blocks) {
@@ -144,28 +152,48 @@ export function parseQuestionPaper(text, filename) {
   const declaredMaxMarks = Number(text.match(/\b(?:max(?:imum)?\.?|total|full)\s+(?:marks?|points?|score)\s*[:=\-]?\s*(\d+(?:\.\d+)?)/i)?.[1]) || null;
   const passingMarks = text.match(/\b(?:pass(?:ing)?\s+(?:marks?|score)|(?:marks?|score)\s+to\s+pass)\s*[:=\-]?\s*(\d+(?:\.\d+)?)(?![\d.])(?!(?:\s*%))/i);
 
-  const questions = blocks.map(({ number, prompt, options, answers: inlineAnswers, marks, defaultMarks, explanation }) => {
+  const questions = blocks.map(({ number, prompt, options, answers: inlineAnswers, marks, defaultMarks, explanation, fillInSection }) => {
+    const keyAnswer = repeatedNumbers.has(number) ? undefined : answers.get(number);
+    const scoring = { marks: marks ?? defaultMarks ?? '', negativeMarks: 0, explanation };
+    const isFillIn = !options.size && (fillInSection || /_{2,}/.test(prompt));
+    if (isFillIn) {
+      const textAnswers = [...inlineAnswers];
+      if (keyAnswer) textAnswers.push(keyAnswer);
+      return {
+        ...scoring,
+        questionType: 'fill-in-the-blank',
+        questionText: prompt,
+        options: [],
+        acceptedAnswers: [...new Set(textAnswers.flatMap((answer) => answer.split('|').map((item) => item.trim()).filter(Boolean)))],
+      };
+    }
+
+    const answerLetters = new Set([...inlineAnswers].map((answer) => answer.match(optionAnswer)?.[1]?.toUpperCase()));
     for (const [label, text] of options) {
       if (!markedCorrect.test(text)) continue;
-      inlineAnswers.add(label);
+      answerLetters.add(label);
       options.set(label, text.replace(markedCorrect, '').trim());
     }
-    const keyAnswer = repeatedNumbers.has(number) ? undefined : answers.get(number);
-    if (keyAnswer) inlineAnswers.add(keyAnswer);
-    const [resolvedAnswer] = keyAnswer !== null && inlineAnswers.size === 1 ? inlineAnswers : [];
+    if (keyAnswer) answerLetters.add(keyAnswer.match(optionAnswer)?.[1]?.toUpperCase());
+    const [resolvedAnswer] = keyAnswer !== null && answerLetters.size === 1 ? answerLetters : [];
     const lastLabel = [...options.keys()].at(-1) || 'B';
     const optionCount = Math.max(2, lastLabel.charCodeAt(0) - 64);
     const labels = Array.from({ length: optionCount }, (_, index) => String.fromCharCode(65 + index));
 
     return {
+      ...scoring,
+      questionType: 'multiple-choice',
       questionText: prompt,
       options: labels.map((label) => options.get(label) || ''),
       correctAnswer: options.get(resolvedAnswer) ? labels.indexOf(resolvedAnswer) : null,
-      marks: marks ?? defaultMarks ?? '',
-      negativeMarks: 0,
-      explanation,
     };
   });
+
+  if (!questions.some(({ questionText, questionType, options }) => questionText && (
+    questionType === 'fill-in-the-blank' || options.filter(Boolean).length >= 2
+  ))) {
+    throw new Error('No supported questions found. Use numbered questions with lettered choices or blanks marked with underscores.');
+  }
 
   const totalMarks = questions.reduce((total, question) => total + Number(question.marks), 0);
   return {

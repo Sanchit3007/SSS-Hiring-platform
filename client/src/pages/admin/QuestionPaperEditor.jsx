@@ -30,6 +30,9 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
   const [pdfError, setPdfError] = useState('');
   const [pdfImport, setPdfImport] = useState(null);
   const headingRef = useRef(null);
+  const questionTypeDialog = useRef(null);
+  const questionTypeTrigger = useRef(null);
+  const focusNewQuestion = useRef(false);
 
   // Paper Form State
   const [formData, setFormData] = useState({
@@ -43,16 +46,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
       enabled: false,
       perQuestionPenalty: 0.5,
     },
-    questions: [
-      {
-        questionText: '',
-        options: ['', '', '', ''],
-        correctAnswer: 0,
-        marks: 2,
-        negativeMarks: 0.5,
-        explanation: '',
-      },
-    ],
+    questions: [],
   });
 
   useEffect(() => {
@@ -81,16 +75,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                 enabled: paper.negativeMarking?.enabled || false,
                 perQuestionPenalty: paper.negativeMarking?.perQuestionPenalty || 0,
               },
-              questions: paper.questions && paper.questions.length > 0 ? paper.questions : [
-                {
-                  questionText: '',
-                  options: ['', '', '', ''],
-                  correctAnswer: 0,
-                  marks: 1,
-                  negativeMarks: 0,
-                  explanation: '',
-                },
-              ],
+              questions: paper.questions || [],
             });
           }
         }
@@ -127,21 +112,49 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
     }
   };
 
-  const handleAddQuestion = () => {
-    setFormData({
-      ...formData,
+  useEffect(() => {
+    if (focusNewQuestion.current) {
+      focusNewQuestion.current = false;
+      document.getElementById(`question-prompt-${formData.questions.length - 1}`)?.focus();
+    }
+  }, [formData.questions.length]);
+
+  const openQuestionTypeDialog = (event) => {
+    questionTypeTrigger.current = event.currentTarget;
+    questionTypeDialog.current.showModal();
+  };
+
+  const handleAddQuestion = (questionType) => {
+    questionTypeTrigger.current = null;
+    questionTypeDialog.current.close();
+    focusNewQuestion.current = true;
+    setFormData((previous) => ({
+      ...previous,
       questions: [
-        ...formData.questions,
+        ...previous.questions,
         {
+          questionType,
           questionText: '',
-          options: ['', '', '', ''],
-          correctAnswer: 0,
+          options: questionType === 'multiple-choice' ? ['', '', '', ''] : [],
+          correctAnswer: null,
+          acceptedAnswers: [],
           marks: 1,
-          negativeMarks: formData.negativeMarking.enabled ? formData.negativeMarking.perQuestionPenalty : 0,
+          negativeMarks: previous.negativeMarking.enabled ? previous.negativeMarking.perQuestionPenalty : 0,
           explanation: '',
         },
       ],
-    });
+    }));
+  };
+
+  const handleQuestionTypeChange = (index, questionType) => {
+    setFormData((previous) => ({
+      ...previous,
+      questions: previous.questions.map((question, questionIndex) => questionIndex === index ? {
+        ...question,
+        questionType,
+        options: question.options.length >= 2 ? question.options : ['', '', '', ''],
+      } : question),
+    }));
   };
 
   const handleRemoveQuestion = (index) => {
@@ -194,6 +207,11 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
       return;
     }
 
+    if (!formData.questions.length) {
+      setError('Add at least one question before saving the paper');
+      return;
+    }
+
     for (let i = 0; i < formData.questions.length; i++) {
       const q = formData.questions[i];
       if (isEmptyNumber(q.marks) || toNumber(q.marks) < 0.5) {
@@ -203,6 +221,15 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
       if (!q.questionText.trim()) {
         setError(`Question #${i + 1} text cannot be empty`);
         return;
+      }
+      if (q.questionType === 'fill-in-the-blank') {
+        const acceptedAnswers = (q.acceptedAnswers || []).map((answer) => answer.trim()).filter(Boolean);
+        if (!acceptedAnswers.length || acceptedAnswers.some((answer) => answer.length > 500)) {
+          setError(`Enter at least one accepted answer of 500 characters or fewer per line for question #${i + 1}`);
+          document.getElementById(`accepted-answers-${i}`)?.focus();
+          return;
+        }
+        continue;
       }
       for (let j = 0; j < q.options.length; j++) {
         if (!String(q.options[j]).trim()) {
@@ -279,7 +306,8 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
             }}
           />
           <div id="question-paper-pdf-help" className="form-text">
-            Use a single-column PDF with selectable text, numbered questions, and lettered options such as A. and B.
+            Use a single-column PDF with selectable text and numbered questions. Use lettered options such as A. and B.
+            for multiple choice and underscores with an “Answer: …” line for fill-in-the-blank questions.
             Include “Duration: 45 minutes”, “Maximum Marks: 30”, marks beside each question such as “(2 marks)”,
             and correct answers such as “Correct Option: B” or an “Answer Key” with entries such as “1. B”.
             Up to 10 MB and 100 pages.
@@ -295,7 +323,9 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
     );
   }
 
-  const missingAnswers = pdfImport ? formData.questions.filter((question) => question.correctAnswer === null).length : 0;
+  const missingAnswers = pdfImport ? formData.questions.filter((question) => question.questionType === 'fill-in-the-blank'
+    ? !question.acceptedAnswers?.some((answer) => answer.trim())
+    : question.correctAnswer === null).length : 0;
   const missingMarks = pdfImport ? formData.questions.filter((question) => isEmptyNumber(question.marks)).length : 0;
 
   return (
@@ -310,7 +340,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
             <h2 ref={headingRef} tabIndex={pdfImport ? -1 : undefined} className="fw-bold mb-1">
               {pdfImport ? 'Review Imported Question Paper' : isEditing ? 'Edit Question Paper' : 'Create Question Paper'}
             </h2>
-            <p className="text-muted small mb-0">Configure test parameters, scoring policy, and multiple choice questions</p>
+            <p className="text-muted small mb-0">Configure test settings and add multiple-choice or fill-in-the-blank questions</p>
           </div>
           <button type="submit" form="question-paper-form" className="btn btn-primary-custom d-flex align-items-center gap-2" disabled={submitting}>
             <Save size={18} /> {submitting ? 'Saving...' : 'Save Paper'}
@@ -487,7 +517,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
             <button
               type="button"
               className="btn btn-outline-primary d-flex align-items-center gap-1 btn-sm"
-              onClick={handleAddQuestion}
+              onClick={openQuestionTypeDialog}
             >
               <Plus size={16} /> Add Question
             </button>
@@ -527,56 +557,87 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                 </div>
 
                 <div className="mb-3">
-                  <label className="form-label small fw-semibold">Question Prompt *</label>
+                  <label htmlFor={`question-type-${qIndex}`} className="form-label small fw-semibold">Question Type</label>
+                  <select
+                    id={`question-type-${qIndex}`}
+                    className="form-select"
+                    value={q.questionType || 'multiple-choice'}
+                    onChange={(event) => handleQuestionTypeChange(qIndex, event.target.value)}
+                  >
+                    <option value="multiple-choice">Multiple Choice</option>
+                    <option value="fill-in-the-blank">Fill in the Blank</option>
+                  </select>
+                </div>
+
+                <div className="mb-3">
+                  <label htmlFor={`question-prompt-${qIndex}`} className="form-label small fw-semibold">Question Prompt *</label>
                   <textarea
+                    id={`question-prompt-${qIndex}`}
                     className="form-control"
                     rows={2}
-                    placeholder="Enter the question statement clearly..."
+                    placeholder={q.questionType === 'fill-in-the-blank' ? 'Example: The capital of France is ____.' : 'Enter the question statement clearly...'}
                     value={q.questionText}
                     onChange={(e) => handleQuestionChange(qIndex, 'questionText', e.target.value)}
                     required
                   />
                 </div>
 
-                {/* 4 Options */}
-                <div className="mb-3">
-                  <label className="form-label small fw-semibold d-flex justify-content-between">
-                    <span>Answer Options (Select the radio of the correct choice) *</span>
-                    <span className="text-muted" style={{ fontSize: '0.75rem' }}>Correct answer key is securely hidden from candidates during exam</span>
-                  </label>
-
-                  <div className="row g-2">
-                    {q.options.map((opt, optIndex) => (
-                      <div key={optIndex} className="col-md-6">
-                        <div className={`input-group ${q.correctAnswer === optIndex ? 'border-primary' : ''}`}>
-                          <div className="input-group-text bg-light">
-                            <input
-                              id={`correct-${qIndex}-${optIndex}`}
-                              className="form-check-input mt-0"
-                              type="radio"
-                              aria-label={`Mark option ${String.fromCharCode(65 + optIndex)} as correct for question ${qIndex + 1}`}
-                              name={`correct_${qIndex}`}
-                              checked={q.correctAnswer === optIndex}
-                              onChange={() => handleQuestionChange(qIndex, 'correctAnswer', optIndex)}
-                              title="Mark as correct answer"
-                            />
-                            <span className="ms-2 small fw-bold text-muted">
-                              {String.fromCharCode(65 + optIndex)}
-                            </span>
-                          </div>
-                          <input
-                            type="text"
-                            className="form-control"
-                            placeholder={`Option ${String.fromCharCode(65 + optIndex)} text`}
-                            value={opt}
-                            onChange={(e) => handleOptionChange(qIndex, optIndex, e.target.value)}
-                            required
-                          />
-                        </div>
-                      </div>
-                    ))}
+                {q.questionType === 'fill-in-the-blank' ? (
+                  <div className="mb-3">
+                    <label htmlFor={`accepted-answers-${qIndex}`} className="form-label small fw-semibold">Accepted Answers *</label>
+                    <textarea
+                      id={`accepted-answers-${qIndex}`}
+                      aria-describedby={`accepted-answers-help-${qIndex}`}
+                      className="form-control"
+                      rows={2}
+                      value={(q.acceptedAnswers || []).join('\n')}
+                      onChange={(event) => handleQuestionChange(qIndex, 'acceptedAnswers', event.target.value.split('\n'))}
+                      required
+                    />
+                    <div id={`accepted-answers-help-${qIndex}`} className="form-text">
+                      Enter one accepted answer per line. Grading ignores capitalization and extra spaces.
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="mb-3">
+                    <label className="form-label small fw-semibold d-flex justify-content-between">
+                      <span>Answer Options (Select the radio of the correct choice) *</span>
+                      <span className="text-muted" style={{ fontSize: '0.75rem' }}>Correct answer key is securely hidden from candidates during exam</span>
+                    </label>
+
+                    <div className="row g-2">
+                      {q.options.map((opt, optIndex) => (
+                        <div key={optIndex} className="col-md-6">
+                          <div className={`input-group ${q.correctAnswer === optIndex ? 'border-primary' : ''}`}>
+                            <div className="input-group-text bg-light">
+                              <input
+                                id={`correct-${qIndex}-${optIndex}`}
+                                className="form-check-input mt-0"
+                                type="radio"
+                                aria-label={`Mark option ${String.fromCharCode(65 + optIndex)} as correct for question ${qIndex + 1}`}
+                                name={`correct_${qIndex}`}
+                                checked={q.correctAnswer === optIndex}
+                                onChange={() => handleQuestionChange(qIndex, 'correctAnswer', optIndex)}
+                                title="Mark as correct answer"
+                              />
+                              <span className="ms-2 small fw-bold text-muted">
+                                {String.fromCharCode(65 + optIndex)}
+                              </span>
+                            </div>
+                            <input
+                              type="text"
+                              className="form-control"
+                              placeholder={`Option ${String.fromCharCode(65 + optIndex)} text`}
+                              value={opt}
+                              onChange={(e) => handleOptionChange(qIndex, optIndex, e.target.value)}
+                              required
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Optional Explanation */}
                 <div>
@@ -593,15 +654,17 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
             ))}
           </div>
 
-          <div className="text-center mt-3">
-            <button
-              type="button"
-              className="btn btn-outline-primary d-inline-flex align-items-center gap-1"
-              onClick={handleAddQuestion}
-            >
-              <Plus size={16} /> Add Another Question
-            </button>
-          </div>
+          {formData.questions.length > 0 && (
+            <div className="text-center mt-3">
+              <button
+                type="button"
+                className="btn btn-outline-primary d-inline-flex align-items-center gap-1"
+                onClick={openQuestionTypeDialog}
+              >
+                <Plus size={16} /> Add Another Question
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Bottom Save Bar */}
@@ -614,6 +677,21 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
           </button>
         </div>
       </form>
+      <dialog
+        ref={questionTypeDialog}
+        className="custom-card border rounded-3 p-4"
+        aria-labelledby="question-type-dialog-title"
+        onClose={() => questionTypeTrigger.current?.focus()}
+      >
+        <h3 id="question-type-dialog-title" className="h5 fw-bold mb-3">Choose a question type</h3>
+        <div className="d-flex flex-wrap gap-2">
+          <button type="button" className="btn btn-outline-custom" onClick={() => handleAddQuestion('multiple-choice')}>Multiple Choice</button>
+          <button type="button" className="btn btn-outline-custom" onClick={() => handleAddQuestion('fill-in-the-blank')}>Fill in the Blank</button>
+        </div>
+        <div className="mt-3 text-end">
+          <button type="button" className="btn btn-light" onClick={() => questionTypeDialog.current.close()}>Cancel</button>
+        </div>
+      </dialog>
     </div>
   );
 };

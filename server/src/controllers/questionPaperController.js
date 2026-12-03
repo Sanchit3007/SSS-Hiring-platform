@@ -2,6 +2,25 @@ const QuestionPaper = require('../models/QuestionPaper');
 const Subject = require('../models/Subject');
 const { logActivity } = require('../services/activityLogger');
 
+const prepareQuestion = (question, index) => {
+  const isFillIn = question.questionType === 'fill-in-the-blank';
+  return {
+    questionType: question.questionType,
+    questionText: question.questionText?.trim(),
+    options: !isFillIn && Array.isArray(question.options) ? question.options.map((option) => String(option).trim()) : [],
+    correctAnswer: !isFillIn && question.correctAnswer != null && question.correctAnswer !== ''
+      ? Number(question.correctAnswer)
+      : undefined,
+    acceptedAnswers: isFillIn && Array.isArray(question.acceptedAnswers)
+      ? question.acceptedAnswers.filter((answer) => typeof answer === 'string').map((answer) => answer.trim()).filter(Boolean)
+      : [],
+    marks: Number(question.marks) || 1,
+    negativeMarks: Number(question.negativeMarks) || 0,
+    explanation: question.explanation?.trim() || '',
+    order: question.order || index + 1,
+  };
+};
+
 /**
  * Get question papers list with filters (subject, status, difficulty, search)
  */
@@ -33,7 +52,7 @@ const getQuestionPapers = async (req, res, next) => {
       QuestionPaper.find(query)
         .populate('subject', 'name code')
         .populate('createdBy', 'name email')
-        .select('-questions.correctAnswer -questions.explanation') // lightweight list
+        .select('-questions.correctAnswer -questions.acceptedAnswers -questions.explanation') // lightweight list
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
@@ -150,15 +169,7 @@ const createQuestionPaper = async (req, res, next) => {
         enabled: negativeMarking?.enabled || false,
         perQuestionPenalty: Number(negativeMarking?.perQuestionPenalty || 0),
       },
-      questions: questions.map((q, idx) => ({
-        questionText: q.questionText.trim(),
-        options: q.options.map((opt) => String(opt).trim()),
-        correctAnswer: Number(q.correctAnswer),
-        marks: Number(q.marks) || 1,
-        negativeMarks: Number(q.negativeMarks) || 0,
-        explanation: q.explanation ? q.explanation.trim() : '',
-        order: q.order || idx + 1,
-      })),
+      questions: questions.map(prepareQuestion),
       status: 'draft',
       createdBy: req.user._id,
     });
@@ -243,15 +254,7 @@ const updateQuestionPaper = async (req, res, next) => {
     }
 
     if (Array.isArray(questions)) {
-      paper.questions = questions.map((q, idx) => ({
-        questionText: q.questionText.trim(),
-        options: q.options.map((opt) => String(opt).trim()),
-        correctAnswer: Number(q.correctAnswer),
-        marks: Number(q.marks) || 1,
-        negativeMarks: Number(q.negativeMarks) || 0,
-        explanation: q.explanation ? q.explanation.trim() : '',
-        order: q.order || idx + 1,
-      }));
+      paper.questions = questions.map(prepareQuestion);
       paper.totalMarks = paper.questions.reduce((sum, q) => sum + (q.marks || 0), 0);
     }
 
@@ -309,13 +312,19 @@ const publishQuestionPaper = async (req, res, next) => {
 
     for (let i = 0; i < paper.questions.length; i++) {
       const q = paper.questions[i];
+      if (q.questionType === 'fill-in-the-blank') {
+        if (!q.acceptedAnswers?.some((answer) => answer.trim())) {
+          return res.status(400).json({ success: false, message: `Question #${i + 1} needs an accepted answer` });
+        }
+        continue;
+      }
       if (!q.options || q.options.length < 2) {
         return res.status(400).json({
           success: false,
           message: `Question #${i + 1} must have at least 2 options`,
         });
       }
-      if (q.correctAnswer === undefined || q.correctAnswer < 0 || q.correctAnswer >= q.options.length) {
+      if (!Number.isInteger(q.correctAnswer) || q.correctAnswer < 0 || q.correctAnswer >= q.options.length) {
         return res.status(400).json({
           success: false,
           message: `Question #${i + 1} has an invalid correct answer index`,

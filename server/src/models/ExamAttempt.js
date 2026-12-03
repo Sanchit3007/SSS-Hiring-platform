@@ -48,8 +48,10 @@ const examAttemptSchema = new mongoose.Schema(
         {
           _id: mongoose.Schema.Types.ObjectId,
           questionText: String,
+          questionType: { type: String, default: 'multiple-choice' },
           options: [String],
           correctAnswer: Number, // saved in snapshot for secure backend evaluation
+          acceptedAnswers: [String],
           marks: Number,
           negativeMarks: Number,
           order: Number,
@@ -84,6 +86,10 @@ const examAttemptSchema = new mongoose.Schema(
         selectedOption: {
           type: Number, // index 0, 1, 2, 3, or -1 for cleared
           default: null,
+        },
+        textAnswer: {
+          type: String,
+          maxlength: 500,
         },
         answeredAt: {
           type: Date,
