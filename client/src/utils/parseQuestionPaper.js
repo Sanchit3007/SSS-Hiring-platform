@@ -4,11 +4,46 @@ const answerStart = /^(?:(?:correct\s+)?(?:answer|option)|ans\.?)\s*(?::|\.|-|\b
 const optionAnswer = /^(?:option\s+)?\(?([A-H])\b/i;
 const answerKeyStart = /^(?:answers?\s*key|correct\s+(?:answers|options)|answers)\b\s*[:\-]?\s*(.*)$/i;
 const answerKeyEntry = /\b(?:Q\s*)?(\d{1,4})\s*(?:[.):=\-]\s*|\s+)\(?([A-H])\b/gi;
-const numberedKey = /(?:^|[\s;,])(?:Q\s*)?(\d{1,4})\s*[:.)=\-]\s*/gi;
+const numberedKey = /(?:^|[\s;,])(?:Q\s*)?(\d{1,4})\s*(?:\.(?!\d)|[:)=\-])\s*/gi;
 const fillInHeading = /\bfill[\s-]+in[\s-]+the[\s-]+blanks?\b/i;
 const marksAtEnd = /\s*(?:\(\s*(\d+(?:\.\d+)?)\s*(?:marks?|points?)\s*\)|\[\s*(\d+(?:\.\d+)?)\s*(?:marks?|points?)?\s*\])\s*$/i;
 const marksLine = /^(?:(?:marks?|points?)\s*[:=\-]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s+(?:marks?|points?))\s*$/i;
 const markedCorrect = /\s*[([]\s*correct\s*[)\]]\s*$/i;
+const parenthesizedAlternatives = /\s*\(\s*also\s+accept(?:ed)?\s*:\s*(.*)\)\s*\.?$/i;
+const trailingAlternatives = /(?:^|\s+|\s*[;,]\s*)also\s+accept(?:ed)?\s*:\s*(.+)$/i;
+
+function splitAlternatives(text) {
+  const alternatives = [];
+  let depth = 0;
+  let start = 0;
+  for (const match of text.matchAll(/[()[\]{};,|]|\s+or\s+/gi)) {
+    if ('([{'.includes(match[0])) depth++;
+    else if (')]}'.includes(match[0])) depth = Math.max(0, depth - 1);
+    else if (depth === 0) {
+      alternatives.push(text.slice(start, match.index));
+      start = match.index + match[0].length;
+    }
+  }
+  alternatives.push(text.slice(start));
+  return alternatives;
+}
+
+function readAcceptedAnswers(textAnswers) {
+  const answers = new Map();
+  for (const answer of textAnswers) {
+    const annotation = answer.match(parenthesizedAlternatives) || answer.match(trailingAlternatives);
+    const primary = annotation ? answer.slice(0, annotation.index) : answer;
+    const variants = primary.split('|');
+    if (annotation) variants.push(...splitAlternatives(annotation[1]));
+
+    for (const variant of variants) {
+      const text = variant.trim();
+      const normalized = text.normalize('NFC').replace(/\s+/g, ' ').toLowerCase();
+      if (normalized && !answers.has(normalized)) answers.set(normalized, text);
+    }
+  }
+  return [...answers.values()];
+}
 
 function readDuration(text) {
   const match = text.match(/\b(?:duration\b(?:\s*\((?:minutes?|mins?)\))?|time\s+(?:allowed|limit)\b|time(?=\s*[:=]))\s*[:=\-]?\s*(\d+)(?:\s*:\s*(\d{2})\b|\s*(h(?:ours?|rs?)?)\b(?:\s*(\d+)\s*(?:m(?:in(?:ute)?s?)?)\b)?)?/i);
@@ -37,7 +72,10 @@ export function parseQuestionPaper(text, filename) {
   let inSection = false;
   let fillInSection = false;
 
-  for (const rawLine of text.split(/\r?\n/)) {
+  const answerText = text
+    .replace(/\r?\n[ \t]*(?=\(?[ \t]*also[ \t]+accept(?:ed)?[ \t]*:)/gi, ' ')
+    .replace(/(\([ \t]*also[ \t]+accept(?:ed)?[ \t]*:)[ \t]*\r?\n[ \t]*/gi, '$1 ');
+  for (const rawLine of answerText.split(/\r?\n/)) {
     let line = rawLine.trim();
     if (!line || /^page\s+\d+(?:\s+(?:of|\/)\s*\d+)?$/i.test(line)) continue;
 
@@ -164,7 +202,7 @@ export function parseQuestionPaper(text, filename) {
         questionType: 'fill-in-the-blank',
         questionText: prompt,
         options: [],
-        acceptedAnswers: [...new Set(textAnswers.flatMap((answer) => answer.split('|').map((item) => item.trim()).filter(Boolean)))],
+        acceptedAnswers: readAcceptedAnswers(textAnswers),
       };
     }
 

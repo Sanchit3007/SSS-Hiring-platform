@@ -308,6 +308,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
           <div id="question-paper-pdf-help" className="form-text">
             Use a single-column PDF with selectable text and numbered questions. Use lettered options such as A. and B.
             for multiple choice and underscores with an “Answer: …” line for fill-in-the-blank questions.
+            For alternate spellings, use “Answer: F1 (also accept: F1 score, f1score)”.
             Include “Duration: 45 minutes”, “Maximum Marks: 30”, marks beside each question such as “(2 marks)”,
             and correct answers such as “Correct Option: B” or an “Answer Key” with entries such as “1. B”.
             Up to 10 MB and 100 pages.
