@@ -133,6 +133,14 @@ function App() {
                 }
               />
               <Route
+                path="/admin/question-papers/import"
+                element={
+                  <ProtectedRoute allowedRoles={['admin', 'superadmin']}>
+                    <QuestionPaperEditor key="pdf-import" importPdf />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/admin/question-papers/edit/:id"
                 element={
                   <ProtectedRoute allowedRoles={['admin', 'superadmin']}>

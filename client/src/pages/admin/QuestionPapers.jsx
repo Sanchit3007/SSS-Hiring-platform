@@ -9,6 +9,7 @@ import {
   Search,
   Eye,
   Edit2,
+  Upload,
   CheckCircle,
   Archive,
   Clock,
@@ -82,9 +83,14 @@ const QuestionPapers = () => {
           <h2 className="fw-bold mb-1">Question Papers</h2>
           <p className="text-muted small mb-0">Design and publish subject-wise multiple choice assessments</p>
         </div>
-        <Link to="/admin/question-papers/create" className="btn btn-primary-custom d-flex align-items-center gap-2">
-          <Plus size={18} /> Create Question Paper
-        </Link>
+        <div className="d-flex flex-wrap gap-2">
+          <Link to="/admin/question-papers/create" className="btn btn-primary-custom d-flex align-items-center gap-2">
+            <Plus size={18} aria-hidden="true" /> Create Question Paper
+          </Link>
+          <Link to="/admin/question-papers/import" className="btn btn-outline-custom d-flex align-items-center gap-2">
+            <Upload size={18} aria-hidden="true" /> Upload PDF
+          </Link>
+        </div>
       </div>
 
       <AlertMessage message={error} onClose={() => setError('')} type="danger" />

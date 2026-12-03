@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
@@ -13,9 +13,10 @@ import {
   Save,
   HelpCircle,
   AlertCircle,
+  Upload,
 } from 'lucide-react';
 
-const QuestionPaperEditor = () => {
+const QuestionPaperEditor = ({ importPdf = false }) => {
   const { id } = useParams();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
@@ -24,6 +25,11 @@ const QuestionPaperEditor = () => {
   const [loading, setLoading] = useState(isEditing);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [pdfFile, setPdfFile] = useState(null);
+  const [converting, setConverting] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [pdfImport, setPdfImport] = useState(null);
+  const headingRef = useRef(null);
 
   // Paper Form State
   const [formData, setFormData] = useState({
@@ -55,7 +61,7 @@ const QuestionPaperEditor = () => {
         const subjectsRes = await axiosClient.get('/subjects', { params: { status: 'active', limit: 100 } });
         if (subjectsRes.data.success) {
           setSubjects(subjectsRes.data.subjects);
-          if (!isEditing && subjectsRes.data.subjects.length > 0) {
+          if (!isEditing && !importPdf && subjectsRes.data.subjects.length > 0) {
             setFormData((prev) => ({ ...prev, subject: subjectsRes.data.subjects[0]._id }));
           }
         }
@@ -96,7 +102,30 @@ const QuestionPaperEditor = () => {
     };
 
     fetchInitialData();
-  }, [id, isEditing]);
+  }, [id, isEditing, importPdf]);
+
+  useEffect(() => {
+    if (pdfImport) headingRef.current?.focus();
+  }, [pdfImport]);
+
+  const handlePdfImport = async (event) => {
+    event.preventDefault();
+    if (!pdfFile || converting) return;
+    setPdfError('');
+    setConverting(true);
+
+    try {
+      const { readQuestionPaperPdf } = await import('../../utils/readQuestionPaperPdf');
+      const { paper: { declaredMaxMarks, ...paper }, unreadablePages } = await readQuestionPaperPdf(pdfFile);
+      setFormData((prev) => ({ ...prev, ...paper }));
+      setPdfImport({ questionCount: paper.questions.length, declaredMaxMarks, unreadablePages });
+      setPdfFile(null);
+    } catch (err) {
+      setPdfError(err.message || 'Could not convert this PDF.');
+    } finally {
+      setConverting(false);
+    }
+  };
 
   const handleAddQuestion = () => {
     setFormData({
@@ -136,6 +165,10 @@ const QuestionPaperEditor = () => {
     setFormData({ ...formData, questions: updated });
   };
 
+  const calculatedTotalMarks = formData.questions.reduce((sum, question) => sum + (Number(question.marks) || 0), 0);
+  const declaredMaxMarks = pdfImport?.declaredMaxMarks;
+  const marksMismatch = declaredMaxMarks != null && Math.abs(declaredMaxMarks - calculatedTotalMarks) > 1e-8;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -163,8 +196,8 @@ const QuestionPaperEditor = () => {
 
     for (let i = 0; i < formData.questions.length; i++) {
       const q = formData.questions[i];
-      if (isEmptyNumber(q.marks) || toNumber(q.marks) <= 0) {
-        setError(`Question #${i + 1} marks must be greater than 0`);
+      if (isEmptyNumber(q.marks) || toNumber(q.marks) < 0.5) {
+        setError(`Question #${i + 1} marks must be at least 0.5`);
         return;
       }
       if (!q.questionText.trim()) {
@@ -177,6 +210,16 @@ const QuestionPaperEditor = () => {
           return;
         }
       }
+      if (!Number.isInteger(q.correctAnswer) || q.correctAnswer < 0 || q.correctAnswer >= q.options.length) {
+        setError(`Select the correct answer for question #${i + 1}`);
+        document.getElementById(`correct-${i}-0`)?.focus();
+        return;
+      }
+    }
+
+    if (marksMismatch) {
+      setError(`The questions must add up to the PDF's stated maximum of ${declaredMaxMarks} marks.`);
+      return;
     }
 
     // Convert number fields (kept as text while typing) back to numbers
@@ -212,7 +255,48 @@ const QuestionPaperEditor = () => {
 
   if (loading) return <LoadingSpinner text="Loading paper content..." />;
 
-  const calculatedTotalMarks = formData.questions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0);
+  if (importPdf && !pdfImport) {
+    return (
+      <div className="container py-4">
+        <Link to="/admin/question-papers" className="text-decoration-none text-muted small d-inline-flex align-items-center gap-1 mb-2">
+          <ArrowLeft size={16} aria-hidden="true" /> Back to Question Papers
+        </Link>
+        <h2 className="fw-bold mb-3">Upload Question Paper PDF</h2>
+        <form className="card custom-card p-4" onSubmit={handlePdfImport}>
+          <AlertMessage message={pdfError} />
+          <label htmlFor="question-paper-pdf" className="form-label fw-semibold">Question paper PDF</label>
+          <input
+            id="question-paper-pdf"
+            type="file"
+            className="form-control"
+            accept="application/pdf,.pdf"
+            aria-describedby="question-paper-pdf-help"
+            required
+            disabled={converting}
+            onChange={(event) => {
+              setPdfFile(event.target.files[0] || null);
+              setPdfError('');
+            }}
+          />
+          <div id="question-paper-pdf-help" className="form-text">
+            Use a single-column PDF with selectable text, numbered questions, and lettered options such as A. and B.
+            Include “Duration: 45 minutes”, “Maximum Marks: 30”, marks beside each question such as “(2 marks)”,
+            and correct answers such as “Correct Option: B” or an “Answer Key” with entries such as “1. B”.
+            Up to 10 MB and 100 pages.
+          </div>
+          <div className="mt-3">
+            <button type="submit" className="btn btn-primary-custom d-inline-flex align-items-center gap-2" disabled={converting}>
+              <Upload size={18} aria-hidden="true" /> Convert PDF
+            </button>
+            <span role="status" className="small text-muted ms-3">{converting ? 'Converting PDF…' : ''}</span>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  const missingAnswers = pdfImport ? formData.questions.filter((question) => question.correctAnswer === null).length : 0;
+  const missingMarks = pdfImport ? formData.questions.filter((question) => isEmptyNumber(question.marks)).length : 0;
 
   return (
     <div className="container py-4">
@@ -223,18 +307,29 @@ const QuestionPaperEditor = () => {
         </Link>
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
           <div>
-            <h2 className="fw-bold mb-1">{isEditing ? 'Edit Question Paper' : 'Create Question Paper'}</h2>
+            <h2 ref={headingRef} tabIndex={pdfImport ? -1 : undefined} className="fw-bold mb-1">
+              {pdfImport ? 'Review Imported Question Paper' : isEditing ? 'Edit Question Paper' : 'Create Question Paper'}
+            </h2>
             <p className="text-muted small mb-0">Configure test parameters, scoring policy, and multiple choice questions</p>
           </div>
-          <button type="button" onClick={handleSubmit} className="btn btn-primary-custom d-flex align-items-center gap-2" disabled={submitting}>
+          <button type="submit" form="question-paper-form" className="btn btn-primary-custom d-flex align-items-center gap-2" disabled={submitting}>
             <Save size={18} /> {submitting ? 'Saving...' : 'Save Paper'}
           </button>
         </div>
       </div>
 
       <AlertMessage message={error} onClose={() => setError('')} />
+      {pdfImport && (
+        <p className="alert alert-info small">
+          Imported {pdfImport.questionCount} {pdfImport.questionCount === 1 ? 'question' : 'questions'}.{' '}
+          Review the questions, answers, and scoring settings, then save the paper as a draft.
+          {missingAnswers > 0 && ` Questions missing a correct answer: ${missingAnswers}.`}
+          {missingMarks > 0 && ` Questions missing marks: ${missingMarks}.`}
+          {pdfImport.unreadablePages.length > 0 && ` Pages without selectable text were skipped (${pdfImport.unreadablePages.join(', ')}).`}
+        </p>
+      )}
 
-      <form onSubmit={handleSubmit}>
+      <form id="question-paper-form" onSubmit={handleSubmit}>
         {/* Paper Settings Card */}
         <div className="card custom-card p-4 mb-4">
           <h5 className="fw-bold mb-3 d-flex align-items-center gap-2">
@@ -255,8 +350,9 @@ const QuestionPaperEditor = () => {
             </div>
 
             <div className="col-md-4">
-              <label className="form-label small fw-semibold">Subject *</label>
+              <label htmlFor="question-paper-subject" className="form-label small fw-semibold">Subject *</label>
               <select
+                id="question-paper-subject"
                 className="form-select"
                 value={formData.subject}
                 onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
@@ -306,6 +402,12 @@ const QuestionPaperEditor = () => {
               <div className="form-control bg-light fw-bold text-primary">
                 {calculatedTotalMarks} Marks ({formData.questions.length} Questions)
               </div>
+              {pdfImport && (
+                <div className={`form-text${marksMismatch ? ' text-danger' : ''}`}>
+                  {declaredMaxMarks == null ? 'Maximum marks could not be read from the PDF.' : `PDF maximum: ${declaredMaxMarks} marks.`}
+                  {marksMismatch && ' Adjust the question marks to match the PDF maximum before saving.'}
+                </div>
+              )}
             </div>
 
             <div className="col-md-3">
@@ -313,6 +415,7 @@ const QuestionPaperEditor = () => {
               <input
                 type="number"
                 min="0"
+                step="any"
                 className="form-control"
                 value={formData.passingMarks}
                 onChange={(e) => setFormData({ ...formData, passingMarks: cleanNumberInput(e.target.value) })}
@@ -403,7 +506,7 @@ const QuestionPaperEditor = () => {
                       <input
                         type="number"
                         min="0.5"
-                        step="0.5"
+                        step="any"
                         style={{ width: 70 }}
                         className="form-control form-control-sm"
                         value={q.marks}
@@ -448,8 +551,10 @@ const QuestionPaperEditor = () => {
                         <div className={`input-group ${q.correctAnswer === optIndex ? 'border-primary' : ''}`}>
                           <div className="input-group-text bg-light">
                             <input
+                              id={`correct-${qIndex}-${optIndex}`}
                               className="form-check-input mt-0"
                               type="radio"
+                              aria-label={`Mark option ${String.fromCharCode(65 + optIndex)} as correct for question ${qIndex + 1}`}
                               name={`correct_${qIndex}`}
                               checked={q.correctAnswer === optIndex}
                               onChange={() => handleQuestionChange(qIndex, 'correctAnswer', optIndex)}
