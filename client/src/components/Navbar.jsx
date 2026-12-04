@@ -27,9 +27,9 @@ const Navbar = () => {
   };
 
   return (
-    <nav className="navbar navbar-expand-lg custom-navbar sticky-top">
-      <div className="container-fluid px-lg-4">
-        <Link to="/" className="brand-logo me-3">
+    <nav className="navbar custom-navbar sticky-top" aria-label="Main navigation">
+      <div className="container-fluid px-0">
+        <Link to="/" className="brand-logo">
           <Award size={26} className="text-primary flex-shrink-0" />
           <span>Saanvika Software Solutions</span>
         </Link>
@@ -47,7 +47,7 @@ const Navbar = () => {
         </button>
 
         <div className="collapse navbar-collapse" id="navbarContent">
-          <ul className="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+          <ul className="navbar-nav me-auto gap-1">
             {/* Super Admin Navigation */}
             {isAuthenticated && role === 'superadmin' && (
               <>
@@ -128,15 +128,19 @@ const Navbar = () => {
           </ul>
 
           {/* Right Authenticated / Guest Controls */}
-          <div className="d-flex align-items-center gap-2 mt-3 mt-lg-0">
+          <div className="navbar-account d-flex align-items-center flex-shrink-0 gap-2">
             {isAuthenticated ? (
-              <div className="d-flex align-items-center gap-3">
-                <Link to="/profile" className="d-flex align-items-center text-decoration-none text-dark gap-2">
+              <div className="d-flex align-items-center gap-2">
+                <Link
+                  to="/profile"
+                  className="d-flex align-items-center text-decoration-none text-dark gap-2"
+                  aria-label={user?.name ? `${user.name} profile` : 'Profile'}
+                >
                   <div className="bg-primary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold" style={{ width: 34, height: 34, fontSize: '0.85rem' }}>
                     {user?.name?.charAt(0)?.toUpperCase() || 'U'}
                   </div>
                   <div className="d-none d-md-block text-start">
-                    <div className="fw-semibold text-truncate" style={{ maxWidth: 140, fontSize: '0.85rem' }}>
+                    <div className="navbar-profile-name fw-semibold text-truncate">
                       {user?.name}
                     </div>
                     <span className={`badge-custom badge-${role === 'superadmin' ? 'active' : role === 'admin' ? 'shortlisted' : 'scheduled'}`} style={{ fontSize: '0.65rem', padding: '0.1rem 0.4rem' }}>
@@ -148,6 +152,7 @@ const Navbar = () => {
                 <button
                   onClick={handleLogout}
                   className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1 rounded-pill px-3"
+                  aria-label="Logout"
                   title="Logout"
                 >
                   <LogOut size={15} />

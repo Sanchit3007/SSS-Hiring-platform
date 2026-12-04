@@ -133,6 +133,7 @@ body {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  margin-inline-end: 0.5rem;
   font-weight: 700;
   font-size: 1.15rem;
   color: var(--primary-color);
@@ -144,6 +145,7 @@ body {
 @media (max-width: 576px) {
   .brand-logo {
     font-size: 0.95rem;
+    max-width: calc(100% - 3.5rem);
     white-space: normal;
   }
 }
@@ -163,6 +165,54 @@ body {
 .nav-link-custom:hover, .nav-link-custom.active {
   color: var(--primary-color);
   background-color: var(--primary-light);
+}
+
+.nav-link-custom svg {
+  flex-shrink: 0;
+}
+
+.navbar-profile-name {
+  max-width: clamp(6rem, 8vw, 8.75rem);
+  font-size: 0.85rem;
+}
+
+.navbar-account {
+  margin-top: 1rem;
+}
+
+@media (min-width: 1320px) {
+  .custom-navbar {
+    flex-wrap: nowrap;
+    padding-inline: 1.5rem;
+  }
+
+  .custom-navbar .navbar-toggler {
+    display: none;
+  }
+
+  .custom-navbar .navbar-collapse {
+    display: flex !important;
+    flex-basis: auto;
+  }
+
+  .custom-navbar .navbar-nav {
+    flex-direction: row;
+  }
+
+  .custom-navbar .brand-logo {
+    font-size: 1.05rem;
+    margin-inline-end: 1rem;
+  }
+
+  .custom-navbar .nav-link-custom {
+    padding-inline: 0.5rem;
+    font-size: 0.9rem;
+    white-space: nowrap;
+  }
+
+  .navbar-account {
+    margin-top: 0;
+  }
 }
 
 /* Status Badges */
