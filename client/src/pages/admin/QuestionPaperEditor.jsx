@@ -291,7 +291,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
         <h2 className="fw-bold mb-3">Upload Question Paper PDF</h2>
         <form className="card custom-card p-4" onSubmit={handlePdfImport}>
           <AlertMessage message={pdfError} />
-          <label htmlFor="question-paper-pdf" className="form-label fw-semibold">Question paper PDF</label>
+          <label htmlFor="question-paper-pdf" className="form-label fw-semibold">Question paper PDF *</label>
           <input
             id="question-paper-pdf"
             type="file"
@@ -369,8 +369,9 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
 
           <div className="row g-3">
             <div className="col-md-8">
-              <label className="form-label small fw-semibold">Paper Title *</label>
+              <label htmlFor="question-paper-title" className="form-label small fw-semibold">Paper Title *</label>
               <input
+                id="question-paper-title"
                 type="text"
                 className="form-control"
                 placeholder="e.g. Full Stack Engineering Core Assessment"
@@ -404,8 +405,9 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
             </div>
 
             <div className="col-md-3">
-              <label className="form-label small fw-semibold">Duration (Minutes) *</label>
+              <label htmlFor="question-paper-duration" className="form-label small fw-semibold">Duration (Minutes) *</label>
               <input
+                id="question-paper-duration"
                 type="number"
                 min="1"
                 className="form-control"
@@ -442,8 +444,9 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
             </div>
 
             <div className="col-md-3">
-              <label className="form-label small fw-semibold">Passing Marks</label>
+              <label htmlFor="question-paper-passing-marks" className="form-label small fw-semibold">Passing Marks *</label>
               <input
+                id="question-paper-passing-marks"
                 type="number"
                 min="0"
                 step="any"
@@ -514,7 +517,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
         {/* Dynamic Questions Builder */}
         <div className="mb-4">
           <div className="d-flex justify-content-between align-items-center mb-3">
-            <h5 className="fw-bold mb-0">Examination Questions ({formData.questions.length})</h5>
+            <h5 className="fw-bold mb-0">Examination Questions ({formData.questions.length}) *</h5>
             <button
               type="button"
               className="btn btn-outline-primary d-flex align-items-center gap-1 btn-sm"
@@ -533,8 +536,9 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                   </span>
                   <div className="d-flex align-items-center gap-3">
                     <div className="d-flex align-items-center gap-2">
-                      <label className="small fw-semibold text-muted mb-0">Marks:</label>
+                      <label htmlFor={`question-marks-${qIndex}`} className="small fw-semibold text-muted mb-0">Marks *</label>
                       <input
+                        id={`question-marks-${qIndex}`}
                         type="number"
                         min="0.5"
                         step="any"
@@ -542,6 +546,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                         className="form-control form-control-sm"
                         value={q.marks}
                         onChange={(e) => handleQuestionChange(qIndex, 'marks', cleanNumberInput(e.target.value))}
+                        required
                       />
                     </div>
                     {formData.questions.length > 1 && (
@@ -558,12 +563,13 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                 </div>
 
                 <div className="mb-3">
-                  <label htmlFor={`question-type-${qIndex}`} className="form-label small fw-semibold">Question Type</label>
+                  <label htmlFor={`question-type-${qIndex}`} className="form-label small fw-semibold">Question Type *</label>
                   <select
                     id={`question-type-${qIndex}`}
                     className="form-select"
                     value={q.questionType || 'multiple-choice'}
                     onChange={(event) => handleQuestionTypeChange(qIndex, event.target.value)}
+                    required
                   >
                     <option value="multiple-choice">Multiple Choice</option>
                     <option value="fill-in-the-blank">Fill in the Blank</option>
@@ -600,11 +606,11 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                     </div>
                   </div>
                 ) : (
-                  <div className="mb-3">
-                    <label className="form-label small fw-semibold d-flex justify-content-between">
-                      <span>Answer Options (Select the radio of the correct choice) *</span>
-                      <span className="text-muted" style={{ fontSize: '0.75rem' }}>Correct answer key is securely hidden from candidates during exam</span>
-                    </label>
+                  <fieldset className="mb-3">
+                    <legend className="form-label small fw-semibold float-none w-auto">Answer Options and Correct Answer *</legend>
+                    <div id={`answer-options-help-${qIndex}`} className="form-text mt-0 mb-2">
+                      Enter each option and select the correct answer.
+                    </div>
 
                     <div className="row g-2">
                       {q.options.map((opt, optIndex) => (
@@ -616,16 +622,19 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                                 className="form-check-input mt-0"
                                 type="radio"
                                 aria-label={`Mark option ${String.fromCharCode(65 + optIndex)} as correct for question ${qIndex + 1}`}
+                                aria-describedby={`answer-options-help-${qIndex}`}
                                 name={`correct_${qIndex}`}
                                 checked={q.correctAnswer === optIndex}
                                 onChange={() => handleQuestionChange(qIndex, 'correctAnswer', optIndex)}
                                 title="Mark as correct answer"
+                                required
                               />
-                              <span className="ms-2 small fw-bold text-muted">
-                                {String.fromCharCode(65 + optIndex)}
-                              </span>
+                              <label htmlFor={`question-option-${qIndex}-${optIndex}`} className="ms-2 small fw-bold text-muted mb-0">
+                                <span className="visually-hidden">Option </span>{String.fromCharCode(65 + optIndex)} *
+                              </label>
                             </div>
                             <input
+                              id={`question-option-${qIndex}-${optIndex}`}
                               type="text"
                               className="form-control"
                               placeholder={`Option ${String.fromCharCode(65 + optIndex)} text`}
@@ -637,7 +646,7 @@ const QuestionPaperEditor = ({ importPdf = false }) => {
                         </div>
                       ))}
                     </div>
-                  </div>
+                  </fieldset>
                 )}
 
                 {/* Optional Explanation */}
