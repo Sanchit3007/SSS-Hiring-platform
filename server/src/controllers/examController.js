@@ -431,8 +431,8 @@ const getActiveAttempt = async (req, res, next) => {
 
     const now = new Date();
 
-    // Check if deadline passed
-    if (attempt.submissionStatus === 'in-progress' && now > new Date(attempt.deadline)) {
+    const justExpired = attempt.submissionStatus === 'in-progress' && now > new Date(attempt.deadline);
+    if (justExpired) {
       // Auto submit
       const result = calculateAttemptScore(attempt.paperSnapshot, attempt.answers);
       attempt.score = result.score;
@@ -442,17 +442,23 @@ const getActiveAttempt = async (req, res, next) => {
       attempt.submissionStatus = 'auto-submitted';
       attempt.submittedAt = attempt.deadline;
       await attempt.save();
+    }
 
+    if (attempt.submissionStatus === 'submitted' || attempt.submissionStatus === 'auto-submitted') {
       return res.status(200).json({
         success: true,
-        isExpired: true,
+        attemptId: attempt._id,
         submissionStatus: attempt.submissionStatus,
-        message: 'Exam time has expired and your answers have been automatically submitted.',
+        ...(justExpired && {
+          isExpired: true,
+          message: 'Exam time has expired and your answers have been automatically submitted.',
+        }),
         result: {
           score: attempt.score,
           totalMarks: attempt.totalMarks,
           percentage: attempt.percentage,
           isPassed: attempt.isPassed,
+          submissionStatus: attempt.submissionStatus,
           submittedAt: attempt.submittedAt,
         },
       });
@@ -617,7 +623,12 @@ const submitExam = async (req, res, next) => {
 
     // Update candidate progress recruitment pipeline
     await CandidateProgress.findOneAndUpdate(
-      { student: req.user._id, drive: attempt.drive._id },
+      {
+        student: req.user._id,
+        drive: attempt.drive._id,
+        overallStatus: { $ne: 'rejected' },
+        roundEvaluations: { $not: { $elemMatch: { stageName: 'Examination', status: 'rejected' } } },
+      },
       {
         $set: {
           'roundEvaluations.0.score': scoreResult.score,

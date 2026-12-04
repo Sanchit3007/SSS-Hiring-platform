@@ -97,6 +97,7 @@ const candidateProgressSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    optimisticConcurrency: true,
   }
 );
 

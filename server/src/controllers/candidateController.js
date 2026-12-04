@@ -3,6 +3,9 @@ const RecruitmentDrive = require('../models/RecruitmentDrive');
 const ExamAttempt = require('../models/ExamAttempt');
 const { logActivity } = require('../services/activityLogger');
 
+const isRejected = (progress) => progress.overallStatus === 'rejected' ||
+  progress.roundEvaluations?.some((round) => round.stageName === progress.currentStage && round.status === 'rejected');
+
 /**
  * Get all candidates and their recruitment stages for a drive
  * GET /api/candidates/drive/:driveId
@@ -72,7 +75,9 @@ const getCandidatesByDrive = async (req, res, next) => {
     });
 
     // Filter by stage: candidate is included if they reached this stage or it is the initial examination stage
-    let candidates = allProgresses;
+    let candidates = allProgresses.map((progress) => isRejected(progress)
+      ? { ...progress, overallStatus: 'rejected' }
+      : progress);
     if (stage) {
       candidates = candidates.filter((c) => {
         if (c.currentStage === stage) return true;
@@ -158,7 +163,7 @@ const shortlistCandidate = async (req, res, next) => {
       });
     }
 
-    if (progress.overallStatus === 'rejected') {
+    if (isRejected(progress)) {
       return res.status(400).json({
         success: false,
         message: 'Cannot advance a rejected candidate. Their hiring process has been stopped.',
@@ -257,11 +262,27 @@ const updateCandidateStage = async (req, res, next) => {
     }
 
     const previousStage = progress.currentStage;
+    const alreadyRejected = isRejected(progress);
+    if (alreadyRejected && (
+      (stageName && stageName !== previousStage) ||
+      (overallStatus && overallStatus !== 'rejected') ||
+      (status && status !== 'rejected')
+    )) {
+      return res.status(409).json({
+        success: false,
+        message: 'A rejected candidate must stay at their rejected round.',
+      });
+    }
+
+    const rejecting = alreadyRejected || status === 'rejected' || overallStatus === 'rejected';
+    const roundStatus = rejecting ? 'rejected' : status;
     if (stageName) {
       progress.currentStage = stageName;
     }
 
-    if (overallStatus && ['pending', 'shortlisted', 'on-hold', 'selected', 'rejected'].includes(overallStatus)) {
+    if (rejecting) {
+      progress.overallStatus = 'rejected';
+    } else if (overallStatus && ['pending', 'shortlisted', 'on-hold', 'selected'].includes(overallStatus)) {
       progress.overallStatus = overallStatus;
     }
 
@@ -272,7 +293,7 @@ const updateCandidateStage = async (req, res, next) => {
     if (evalIndex === -1) {
       progress.roundEvaluations.push({
         stageName: activeStage,
-        status: status || 'pending',
+        status: roundStatus || 'pending',
         interviewDate: interviewDate ? new Date(interviewDate) : null,
         interviewTime: interviewTime || '',
         locationOrLink: locationOrLink || '',
@@ -284,7 +305,7 @@ const updateCandidateStage = async (req, res, next) => {
       });
     } else {
       const evaluation = progress.roundEvaluations[evalIndex];
-      if (status) evaluation.status = status;
+      if (roundStatus) evaluation.status = roundStatus;
       if (interviewDate !== undefined) evaluation.interviewDate = interviewDate ? new Date(interviewDate) : null;
       if (interviewTime !== undefined) evaluation.interviewTime = interviewTime;
       if (locationOrLink !== undefined) evaluation.locationOrLink = locationOrLink;
@@ -299,7 +320,7 @@ const updateCandidateStage = async (req, res, next) => {
     progress.stageHistory.push({
       fromStage: previousStage,
       toStage: progress.currentStage,
-      status: overallStatus || status || 'updated',
+      status: rejecting ? 'rejected' : overallStatus || status || 'updated',
       changedBy: req.user._id,
       changedAt: new Date(),
       reason: reason || `Updated stage evaluation for ${activeStage}`,
@@ -406,10 +427,10 @@ const bulkAdvanceCandidates = async (req, res, next) => {
 
     const now = new Date();
     let updatedCount = 0;
+    const rejectedCount = progresses.filter(isRejected).length;
 
     for (const progress of progresses) {
-      // Skip candidates who are already rejected — their hiring process is stopped
-      if (progress.overallStatus === 'rejected') continue;
+      if (isRejected(progress) || progress.currentStage === nextStageName) continue;
 
       const prevStage = progress.currentStage;
       progress.currentStage = nextStageName;
@@ -450,6 +471,10 @@ const bulkAdvanceCandidates = async (req, res, next) => {
       updatedCount++;
     }
 
+    if (updatedCount === 0 && rejectedCount > 0) {
+      return res.status(409).json({ success: false, message: 'Rejected candidates cannot advance to another round.' });
+    }
+
     await logActivity({
       actor: req.user,
       action: 'CANDIDATES_BULK_ADVANCED',
@@ -461,7 +486,7 @@ const bulkAdvanceCandidates = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: `Successfully advanced ${updatedCount} candidate(s) to ${nextStageName}`,
+      message: `Advanced ${updatedCount} candidate(s) to ${nextStageName}.${rejectedCount ? ` Skipped ${rejectedCount} rejected candidate(s).` : ''}`,
       updatedCount,
       targetStage: nextStageName,
     });
@@ -521,8 +546,7 @@ const finalDecisionCandidates = async (req, res, next) => {
     let updatedCount = 0;
 
     for (const progress of progresses) {
-      // Skip candidates who are already rejected — their hiring process is stopped
-      if (progress.overallStatus === 'rejected') continue;
+      if (isRejected(progress)) continue;
 
       const prevStage = progress.currentStage;
       progress.currentStage = finalStage;

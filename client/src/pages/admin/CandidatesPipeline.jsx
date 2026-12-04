@@ -154,6 +154,14 @@ const CandidatesPipeline = () => {
   const currentStageIndex = stageFilter ? stagesList.indexOf(stageFilter) : 0;
   const nextStageIndex = currentStageIndex >= 0 && currentStageIndex + 1 < stagesList.length ? currentStageIndex + 1 : 1;
   const nextStageName = stagesList[nextStageIndex] || 'Group Discussion (GD)';
+  const selectableIds = candidates.filter((candidate) => candidate.overallStatus !== 'rejected')
+    .map((candidate) => candidate.student?._id).filter(Boolean);
+  const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedCandidates.includes(id));
+  const advanceIds = candidates.filter((candidate) => candidate.overallStatus !== 'rejected' &&
+    candidate.currentStage !== nextStageName && (selectedCandidates.length > 0
+      ? selectedCandidates.includes(candidate.student?._id)
+      : candidate.overallStatus === 'shortlisted'))
+    .map((candidate) => candidate.student?._id).filter(Boolean);
 
   const [decidingFinal, setDecidingFinal] = useState(false);
   const [rejectingAtStage, setRejectingAtStage] = useState(false);
@@ -168,11 +176,7 @@ const CandidatesPipeline = () => {
   };
 
   const handleSelectAll = () => {
-    if (selectedCandidates.length === candidates.length && candidates.length > 0) {
-      setSelectedCandidates([]);
-    } else {
-      setSelectedCandidates(candidates.map((c) => c.student?._id).filter(Boolean));
-    }
+    setSelectedCandidates(allSelected ? [] : selectableIds);
   };
 
   const handleResetFilters = () => {
@@ -261,20 +265,7 @@ const CandidatesPipeline = () => {
 
   // Bulk / Direct Advance to Next Stage
   const handleAdvanceToStage = async (specificIds = null, candidateName = null, targetStage = nextStageName) => {
-    let ids = specificIds;
-    if (!ids) {
-      if (selectedCandidates.length > 0) {
-        ids = selectedCandidates;
-      } else {
-        // Auto-target shortlisted candidates who are not yet at the target stage
-        const shortlisted = candidates.filter((c) => c.overallStatus === 'shortlisted' && c.currentStage !== targetStage);
-        if (shortlisted.length > 0) {
-          ids = shortlisted.map((c) => c.student?._id).filter(Boolean);
-        } else {
-          ids = candidates.filter((c) => c.currentStage !== targetStage).map((c) => c.student?._id).filter(Boolean);
-        }
-      }
-    }
+    const ids = specificIds ? specificIds.filter((id) => selectableIds.includes(id)) : advanceIds;
 
     if (!ids || ids.length === 0) {
       setError(`Please select candidate(s) to advance to ${targetStage}.`);
@@ -300,7 +291,7 @@ const CandidatesPipeline = () => {
       });
 
       if (res.data.success) {
-        setSuccess(res.data.message || `Successfully advanced ${res.data.updatedCount || ids.length} candidate(s) to ${targetStage}`);
+        setSuccess(res.data.message || `Successfully advanced ${res.data.updatedCount ?? ids.length} candidate(s) to ${targetStage}`);
         setSelectedCandidates([]);
         fetchCandidates();
       }
@@ -387,7 +378,7 @@ const CandidatesPipeline = () => {
 
     setModalForm({
       stageName: candidate.currentStage,
-      status: activeEval.status || 'scheduled',
+      status: candidate.overallStatus === 'rejected' ? 'rejected' : activeEval.status || 'scheduled',
       overallStatus: candidate.overallStatus || 'shortlisted',
       interviewDate: activeEval.interviewDate ? new Date(activeEval.interviewDate).toISOString().split('T')[0] : '',
       interviewTime: activeEval.interviewTime || '',
@@ -456,28 +447,24 @@ const CandidatesPipeline = () => {
       {/* Pipeline Stages Navigation Pills & Stage Export */}
       <div className="card custom-card p-3 mb-4">
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
-          <div className="d-flex flex-wrap align-items-center gap-2 overflow-auto py-1">
-            <button
-              type="button"
-              className={`btn btn-sm ${stageFilter === '' ? 'btn-primary-custom' : 'btn-outline-custom'}`}
-              onClick={() => setStageFilter('')}
-            >
-              All Stages ({totalCandidatesCount || candidates.length})
-            </button>
-            {stagesList.map((stageName, idx) => {
-              const count = stageCounts[stageName] !== undefined ? stageCounts[stageName] : 0;
-              const isCurrent = stageFilter === stageName;
+          <div className="d-flex flex-wrap align-items-center gap-2 py-1" role="group" aria-label="Filter candidates by stage">
+            {[
+              { value: '', label: 'All Stages', count: totalCandidatesCount || candidates.length },
+              ...stagesList.map((stage) => ({ value: stage, label: stage, count: stageCounts[stage] ?? 0 })),
+            ].map(({ value, label, count }) => {
+              const isCurrent = stageFilter === value;
               return (
                 <button
-                  key={idx}
+                  key={value}
                   type="button"
-                  className={`btn btn-sm d-flex align-items-center gap-1 ${
+                  className={`btn btn-sm d-inline-flex align-items-center gap-1 py-1 px-2 ${
                     isCurrent ? 'btn-primary-custom' : 'btn-outline-custom'
                   }`}
-                  onClick={() => setStageFilter(stageName)}
+                  aria-pressed={isCurrent}
+                  onClick={() => setStageFilter(value)}
                 >
-                  <span>{stageName}</span>
-                  <span className={`badge ${isCurrent ? 'bg-white text-primary' : 'bg-light text-dark'}`}>
+                  <span>{label}</span>
+                  <span className={`candidate-stage-count badge ${isCurrent ? 'bg-white text-primary' : 'bg-light text-dark'}`}>
                     {count}
                   </span>
                 </button>
@@ -597,12 +584,13 @@ const CandidatesPipeline = () => {
                 type="checkbox"
                 className="form-check-input"
                 id="selectAllCandidates"
-                checked={candidates.length > 0 && selectedCandidates.length === candidates.length}
+                checked={allSelected}
                 onChange={handleSelectAll}
+                disabled={selectableIds.length === 0}
                 style={{ cursor: 'pointer', width: 18, height: 18 }}
               />
               <label className="form-check-label small fw-semibold cursor-pointer mb-0" htmlFor="selectAllCandidates">
-                Select All ({candidates.length})
+                Select All ({selectableIds.length})
               </label>
             </div>
             {selectedCandidates.length > 0 && (
@@ -663,15 +651,15 @@ const CandidatesPipeline = () => {
                   type="button"
                   className="btn btn-sm btn-success d-flex align-items-center gap-1 shadow-sm text-white"
                   onClick={() => handleAdvanceToStage(null, null, nextStageName)}
-                  disabled={advancingGD || candidates.length === 0}
-                  title={`Advance candidates to ${nextStageName}`}
+                  disabled={advancingGD || loading || advanceIds.length === 0}
+                  title={advanceIds.length ? `Advance candidates to ${nextStageName}` : 'No eligible candidates to advance'}
                 >
                   <UserCheck size={15} />
                   <span>
                     {advancingGD
                       ? `Advancing to ${nextStageName}...`
                       : selectedCandidates.length > 0
-                      ? `Advance Selected (${selectedCandidates.length}) to ${nextStageName}`
+                      ? `Advance Selected (${advanceIds.length}) to ${nextStageName}`
                       : `Advance Shortlisted to ${nextStageName}`}
                   </span>
                 </button>
@@ -713,7 +701,8 @@ const CandidatesPipeline = () => {
               cand.roundEvaluations?.find((r) => r.stageName === cand.currentStage);
             const isSelected = selectedCandidates.includes(student?._id);
             const isCurrentStageDifferent = stageFilter && stageFilter !== cand.currentStage;
-            const canAdvance = cand.currentStage !== nextStageName && cand.overallStatus !== 'rejected';
+            const rejected = cand.overallStatus === 'rejected';
+            const canAdvance = cand.currentStage !== nextStageName && !rejected;
             const showFinalDecision = isFinalStageView || cand.currentStage === finalStageName;
 
             return (
@@ -726,15 +715,14 @@ const CandidatesPipeline = () => {
                 <div className="row align-items-center g-3">
                   <div className="col-lg-4">
                     <div className="d-flex align-items-center gap-3">
-                      <div className="form-check d-flex align-items-center mb-0">
-                        <input
-                          type="checkbox"
-                          className="form-check-input"
-                          checked={isSelected}
-                          onChange={() => handleToggleSelect(student?._id)}
-                          style={{ width: 18, height: 18, cursor: 'pointer' }}
-                        />
-                      </div>
+                      <input
+                        type="checkbox"
+                        className="form-check-input candidate-selection-checkbox"
+                        checked={isSelected}
+                        onChange={() => handleToggleSelect(student?._id)}
+                        disabled={rejected || !student?._id}
+                        aria-label={`Select ${student?.name || 'candidate'}`}
+                      />
                       <div
                         className="bg-primary-subtle text-primary fw-bold rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
                         style={{ width: 44, height: 44 }}
@@ -831,7 +819,7 @@ const CandidatesPipeline = () => {
                     <div className="d-flex flex-wrap justify-content-lg-end gap-2">
                       {showFinalDecision ? (
                         <>
-                          {cand.overallStatus === 'rejected' ? (
+                          {rejected ? (
                             <span className="badge bg-danger-subtle text-danger border border-danger p-2 d-inline-flex align-items-center gap-1">
                               <Ban size={13} /> Rejected
                             </span>
@@ -873,23 +861,17 @@ const CandidatesPipeline = () => {
                           >
                             <UserCheck size={14} /> Advance to {nextStageName.includes('(') ? nextStageName.split('(')[1].replace(')', '') : nextStageName}
                           </button>
-                          {cand.overallStatus === 'rejected' ? (
-                            <span className="badge bg-danger-subtle text-danger border border-danger p-2 d-inline-flex align-items-center gap-1">
-                              <Ban size={13} /> Rejected
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
-                              title={`Reject ${student?.name} at ${cand.currentStage} — stops their hiring process`}
-                              onClick={() => handleRejectAtStage([student?._id], student?.name)}
-                              disabled={rejectingAtStage}
-                            >
-                              <Ban size={14} /> Reject
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
+                            title={`Reject ${student?.name} at ${cand.currentStage} — stops their hiring process`}
+                            onClick={() => handleRejectAtStage([student?._id], student?.name)}
+                            disabled={rejectingAtStage}
+                          >
+                            <Ban size={14} /> Reject
+                          </button>
                         </>
-                      ) : cand.overallStatus === 'rejected' ? (
+                      ) : rejected ? (
                         <span className="badge bg-danger-subtle text-danger border border-danger p-2 d-inline-flex align-items-center gap-1">
                           <Ban size={13} /> Rejected at {cand.currentStage}
                         </span>
@@ -931,7 +913,11 @@ const CandidatesPipeline = () => {
               <div className="modal-header">
                 <div>
                   <h5 className="modal-title fw-bold">Candidate Progression: {activeCandidate.student?.name}</h5>
-                  <div className="text-muted small">Update round stage, interview schedule, and evaluation</div>
+                  <div className="text-muted small">
+                    {activeCandidate.overallStatus === 'rejected'
+                      ? 'This candidate is rejected. Their round and status are locked.'
+                      : 'Update round stage, interview schedule, and evaluation'}
+                  </div>
                 </div>
                 <button type="button" className="btn-close" onClick={() => setActiveCandidate(null)}></button>
               </div>
@@ -945,6 +931,7 @@ const CandidatesPipeline = () => {
                         className="form-select"
                         value={modalForm.stageName}
                         onChange={(e) => setModalForm({ ...modalForm, stageName: e.target.value })}
+                        disabled={activeCandidate.overallStatus === 'rejected'}
                         required
                       >
                         {stagesList.map((stg, i) => (
@@ -961,6 +948,7 @@ const CandidatesPipeline = () => {
                         className="form-select"
                         value={modalForm.overallStatus}
                         onChange={(e) => setModalForm({ ...modalForm, overallStatus: e.target.value })}
+                        disabled={activeCandidate.overallStatus === 'rejected'}
                         required
                       >
                         <option value="shortlisted">Shortlisted</option>
@@ -977,6 +965,7 @@ const CandidatesPipeline = () => {
                         className="form-select"
                         value={modalForm.status}
                         onChange={(e) => setModalForm({ ...modalForm, status: e.target.value })}
+                        disabled={activeCandidate.overallStatus === 'rejected'}
                       >
                         <option value="scheduled">Scheduled</option>
                         <option value="cleared">Cleared</option>

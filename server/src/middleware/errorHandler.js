@@ -30,6 +30,11 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
+  if (err.name === 'VersionError') {
+    statusCode = 409;
+    message = 'This record was updated by another request. Refresh and try again.';
+  }
+
   // Handle JWT Errors
   if (err.name === 'JsonWebTokenError') {
     statusCode = 401;

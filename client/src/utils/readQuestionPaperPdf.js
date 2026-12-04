@@ -4,28 +4,44 @@ import { parseQuestionPaper } from './parseQuestionPaper';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
+const exponentDigits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const raisedNumber = /^[+−\-⁺⁻]?[0-9⁰¹²³⁴⁵⁶⁷⁸⁹]+$/u;
+
 function readPageLines(items) {
   const lines = [];
   let line = '';
   let previous;
+  let baseline;
 
   for (const item of items) {
     if (typeof item.str !== 'string') continue;
 
-    if (previous && Math.abs(previous.transform[5] - item.transform[5]) > 2) {
+    const rise = baseline ? item.transform[5] - baseline.transform[5] : 0;
+    let gap = previous ? item.transform[4] - (previous.transform[4] + previous.width) : 0;
+    const isExponent = baseline && previous && /[\p{L}\p{N})\]]$/u.test(line)
+      && raisedNumber.test(item.str) && rise > 1 && rise <= baseline.height * 0.75
+      && item.height <= baseline.height && Math.abs(gap) <= baseline.height * 0.25;
+
+    if (!isExponent && item.str.trim() && baseline && Math.abs(rise) > 2) {
       lines.push(line);
       line = '';
-      previous = undefined;
+      baseline = undefined;
+      gap = 0;
     }
 
-    const gap = previous && item.transform[4] - (previous.transform[4] + previous.width);
-    if (gap > 1) line += ' ';
-    line += item.str;
+    if (isExponent) {
+      line += item.str.replace(/[0-9+−-]/g, (char) => char === '+' ? '⁺' : /[−-]/.test(char) ? '⁻' : exponentDigits[Number(char)]);
+    } else {
+      if (gap > 1) line += ' ';
+      line += item.str;
+      if (!baseline && item.str.trim()) baseline = item;
+    }
 
     if (item.hasEOL) {
       lines.push(line);
       line = '';
       previous = undefined;
+      baseline = undefined;
     } else if (item.str) {
       previous = item;
     }

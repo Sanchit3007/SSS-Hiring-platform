@@ -1,5 +1,15 @@
+const superscriptDigits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+
 function normalizeTextAnswer(answer) {
-  return typeof answer === 'string' ? answer.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase() : '';
+  if (typeof answer !== 'string') return '';
+  return answer.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+    .replace(/[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (power) => `^${[...power].map((char) => {
+      if (char === '⁺') return '+';
+      if (char === '⁻') return '-';
+      return superscriptDigits.indexOf(char);
+    }).join('')}`)
+    .replace(/\s*\^\s*(?=[+−-]?\d)/g, '^')
+    .replace(/\^−(?=\d)/g, '^-');
 }
 
 function evaluateAnswer(question, answer, paperSnapshot) {
