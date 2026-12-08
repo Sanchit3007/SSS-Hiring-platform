@@ -1,33 +1,23 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
+import ProctoringReview from '../../components/ProctoringReview';
 import {
-  FileCheck2,
   ArrowLeft,
   Search,
-  Filter,
   CheckCircle,
   XCircle,
   Eye,
-  Check,
-  Award,
+  ShieldAlert,
 } from 'lucide-react';
 
-const proctoringLabels = {
-  'monitoring-started': 'Proctoring enabled',
-  'fullscreen-exited': 'Exited fullscreen',
-  'fullscreen-unavailable': 'Fullscreen unavailable',
-  'tab-hidden': 'Exam tab became hidden',
-  'camera-started': 'Camera connected',
-  'camera-unavailable': 'Camera unavailable or permission denied',
-  'camera-interrupted': 'Camera interrupted',
-  'face-detection-unavailable': 'Face detection unavailable',
-  'face-not-detected': 'No face detected for several samples',
-  'multiple-faces': 'Multiple faces detected',
-  'face-movement': 'Large change in face position',
-};
+const submittedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const reviewTabs = [
+  { id: 'answers', label: 'Answer sheet' },
+  { id: 'proctoring', label: 'Proctoring' },
+];
 
 const DriveResults = () => {
   const { driveId } = useParams();
@@ -41,7 +31,11 @@ const DriveResults = () => {
 
   // Attempt Inspection Modal
   const [inspectAttempt, setInspectAttempt] = useState(null);
-  const [loadingAttempt, setLoadingAttempt] = useState(false);
+  const [inspectingId, setInspectingId] = useState(null);
+  const [reviewTab, setReviewTab] = useState('answers');
+  const dialogRef = useRef(null);
+  const reviewBodyRef = useRef(null);
+  const inspectTriggerRef = useRef(null);
 
   // Shortlisting state
   const [shortlistingStudentId, setShortlistingStudentId] = useState(null);
@@ -66,6 +60,14 @@ const DriveResults = () => {
   useEffect(() => {
     fetchResults();
   }, [driveId, isPassedFilter]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!inspectAttempt || !dialog) return;
+    dialog.showModal();
+    dialog.querySelector('[role="tab"][aria-selected="true"]')?.focus();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [inspectAttempt]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -95,19 +97,40 @@ const DriveResults = () => {
 
   const handleInspectAttempt = async (attemptId) => {
     try {
-      setLoadingAttempt(true);
+      setInspectingId(attemptId);
+      setError('');
       const res = await axiosClient.get(`/results/attempt/${attemptId}`);
       if (res.data.success) {
+        setReviewTab('answers');
         setInspectAttempt({ ...res.data.attempt, questionResults: res.data.questionResults });
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load attempt details');
     } finally {
-      setLoadingAttempt(false);
+      setInspectingId(null);
     }
   };
 
+  const openReviewTab = (tab) => {
+    if (tab === reviewTab) return;
+    setReviewTab(tab);
+    if (reviewBodyRef.current) reviewBodyRef.current.scrollTop = 0;
+  };
+
+  const handleReviewTabKey = (event, index) => {
+    const last = reviewTabs.length - 1;
+    const shortcuts = { ArrowLeft: index === 0 ? last : index - 1, ArrowRight: index === last ? 0 : index + 1, Home: 0, End: last };
+    const next = reviewTabs[shortcuts[event.key]];
+    if (!next) return;
+    event.preventDefault();
+    openReviewTab(next.id);
+    dialogRef.current?.querySelector(`#exam-review-tab-${next.id}`)?.focus();
+  };
+
   if (loading && !drive) return <LoadingSpinner text="Loading exam results..." />;
+
+  const warningCount = inspectAttempt?.proctoringWarnings?.length || 0;
+  const warningSubmission = inspectAttempt?.submissionReason === 'proctoring-warning-limit';
 
   return (
     <div className="container py-4">
@@ -171,17 +194,17 @@ const DriveResults = () => {
         {results.length === 0 ? (
           <div className="text-center py-5 text-muted small">No examination attempts recorded for this drive yet.</div>
         ) : (
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
+          <div className="table-responsive" role="region" aria-label="Examination results" tabIndex={0}>
+            <table className="table table-sm table-hover align-middle mb-0 exam-results-table">
               <thead className="table-light">
                 <tr>
-                  <th className="px-4 py-3">Candidate</th>
-                  <th className="py-3">Score & Percentage</th>
-                  <th className="py-3">Pass / Fail</th>
-                  <th className="py-3">Submission Status</th>
-                  <th className="py-3">Current Round</th>
-                  <th className="py-3">Submitted At</th>
-                  <th className="py-3 text-end px-4">Actions</th>
+                  <th scope="col" className="px-3">Candidate</th>
+                  <th scope="col">Score</th>
+                  <th scope="col">Result</th>
+                  <th scope="col">Submission</th>
+                  <th scope="col">Round</th>
+                  <th scope="col">Submitted</th>
+                  <th scope="col" className="text-end px-3">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -191,53 +214,65 @@ const DriveResults = () => {
 
                   return (
                     <tr key={att._id}>
-                      <td className="px-4 py-3">
+                      <td className="px-3 text-break">
                         <div className="fw-semibold text-dark">{student?.name}</div>
                         <div className="text-muted small">{student?.email}</div>
                       </td>
-                      <td className="py-3">
-                        <div className="fw-bold text-dark fs-6">
+                      <td className="text-nowrap">
+                        <div className="fw-semibold text-dark">
                           {att.score} / {att.totalMarks}
                         </div>
-                        <div className="text-muted small">{att.percentage}% Score</div>
+                        <div className="text-muted small">{att.percentage}%</div>
                       </td>
-                      <td className="py-3">
+                      <td>
                         <span className={`badge-custom badge-${att.isPassed ? 'passed' : 'rejected'}`}>
                           {att.isPassed ? <CheckCircle size={13} /> : <XCircle size={13} />}
                           {att.isPassed ? 'Passed' : 'Failed'}
                         </span>
                       </td>
-                      <td className="py-3">
+                      <td>
                         <span className="badge bg-light text-dark border">
                           {att.submissionStatus}
                         </span>
                       </td>
-                      <td className="py-3">
+                      <td>
                         <span className="badge bg-primary-subtle text-primary">
                           {att.candidateProgress?.currentStage || 'Examination'}
                         </span>
                       </td>
-                      <td className="py-3 text-muted small">
-                        {att.submittedAt ? new Date(att.submittedAt).toLocaleString() : '-'}
+                      <td className="text-muted small text-nowrap">
+                        {att.submittedAt ? (
+                          <time dateTime={att.submittedAt} title={new Date(att.submittedAt).toLocaleString()}>
+                            {submittedDate.format(new Date(att.submittedAt))}
+                          </time>
+                        ) : '—'}
                       </td>
-                      <td className="py-3 text-end px-4">
-                        <div className="d-inline-flex gap-2">
+                      <td className="text-end px-3">
+                        <div className="d-inline-flex align-items-center gap-2 text-nowrap">
                           <button
                             type="button"
-                            className="btn btn-sm btn-outline-custom"
-                            title="Inspect Answer Sheet"
-                            onClick={() => handleInspectAttempt(att._id)}
+                            className="btn btn-sm btn-outline-custom exam-result-action"
+                            aria-label={`Inspect ${student?.name || 'attempt'}`}
+                            aria-haspopup="dialog"
+                            aria-busy={inspectingId === att._id}
+                            disabled={Boolean(inspectingId)}
+                            onClick={(event) => {
+                              inspectTriggerRef.current = event.currentTarget;
+                              handleInspectAttempt(att._id);
+                            }}
                           >
-                            <Eye size={15} /> Inspect
+                            {inspectingId === att._id ? <span className="spinner-border spinner-border-sm" aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                            Inspect
                           </button>
                           {!isShortlisted ? (
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-primary"
+                              className="btn btn-sm btn-outline-primary exam-result-action"
+                              aria-busy={shortlistingStudentId === student?._id}
                               disabled={shortlistingStudentId === student?._id}
                               onClick={() => handleShortlist(student?._id)}
                             >
-                              {shortlistingStudentId === student?._id ? 'Shortlisting...' : 'Shortlist'}
+                              Shortlist
                             </button>
                           ) : (
                             <span className="badge-custom badge-shortlisted">
@@ -257,41 +292,49 @@ const DriveResults = () => {
 
       {/* Inspect Attempt Modal */}
       {inspectAttempt && (
-        <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-            <div className="modal-content border-0 shadow">
-              <div className="modal-header">
-                <div>
-                  <h5 className="modal-title fw-bold">Candidate Exam Breakdown: {inspectAttempt.student?.name}</h5>
-                  <div className="text-muted small">
-                    Score: <strong>{inspectAttempt.score}/{inspectAttempt.totalMarks}</strong> ({inspectAttempt.percentage}%) | Status: <span className={`badge-custom badge-${inspectAttempt.isPassed ? 'passed' : 'rejected'}`}>{inspectAttempt.isPassed ? 'Passed' : 'Failed'}</span>
-                  </div>
+        <dialog ref={dialogRef} className="exam-review-dialog border-0 rounded-3 shadow p-0" aria-labelledby="exam-review-title"
+          onClose={() => {
+            setInspectAttempt(null);
+            inspectTriggerRef.current?.focus();
+          }}>
+          <div className="modal-content border-0 shadow">
+            <div className="modal-header exam-review-header align-items-start">
+              <div>
+                <h5 id="exam-review-title" className="modal-title fw-bold text-break">{inspectAttempt.student?.name || 'Candidate'} <span className="fw-normal text-muted">· Exam review</span></h5>
+                <div className="d-flex flex-wrap gap-2 align-items-center text-muted small mt-1">
+                  <span>Score <strong className="text-dark">{inspectAttempt.score}/{inspectAttempt.totalMarks}</strong> ({inspectAttempt.percentage}%)</span>
+                  <span className={`badge-custom badge-${inspectAttempt.isPassed ? 'passed' : 'rejected'}`}>{inspectAttempt.isPassed ? 'Passed' : 'Failed'}</span>
+                  {warningSubmission && (
+                    <span className="exam-review-submission d-inline-flex gap-1 align-items-center rounded-2 bg-warning-subtle text-warning-emphasis px-2 py-1 fw-semibold">
+                      <ShieldAlert size={15} aria-hidden="true" /> Auto-submitted after 3 warnings
+                    </span>
+                  )}
                 </div>
-                <button type="button" className="btn-close" onClick={() => setInspectAttempt(null)}></button>
               </div>
+              <button type="button" className="btn-close" aria-label="Close exam review" onClick={() => dialogRef.current.close()} />
+            </div>
 
-              <div className="modal-body p-4">
-                <section className="mb-4" aria-labelledby="proctoring-review-heading">
-                  <h6 id="proctoring-review-heading" className="fw-bold">Proctoring events</h6>
-                  <p className="small text-muted">
-                    Warnings: {inspectAttempt.proctoringWarnings?.length || 0}.
-                    {inspectAttempt.submissionReason === 'proctoring-warning-limit' && ' Automatically submitted after the third warning.'}
-                  </p>
-                  {inspectAttempt.proctoringEvents?.length ? (
-                    <ul className="list-group" style={{ maxHeight: 240, overflowY: 'auto' }}>
-                      {[...inspectAttempt.proctoringEvents].reverse().map((event) => (
-                        <li key={event._id} className="list-group-item d-flex flex-wrap justify-content-between gap-2 small">
-                          <span>{proctoringLabels[event.type] || event.type}</span>
-                          {inspectAttempt.proctoringWarnings?.some((warning) => warning._id === event._id) && (
-                            <span className="badge bg-warning-subtle text-warning-emphasis">Warning</span>
-                          )}
-                          <time className="text-muted" dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : <p className="small text-muted mb-0">No proctoring events were recorded.</p>}
-                </section>
+            <div className="nav nav-tabs exam-review-tabs px-3 px-sm-4 gap-2" role="tablist" aria-label="Exam review sections">
+              {reviewTabs.map((tab, index) => (
+                <button type="button" role="tab" key={tab.id} id={`exam-review-tab-${tab.id}`} aria-controls={`exam-review-panel-${tab.id}`}
+                  aria-selected={reviewTab === tab.id} tabIndex={reviewTab === tab.id ? 0 : -1}
+                  className={`nav-link fw-semibold${reviewTab === tab.id ? ' active' : ''}`}
+                  onClick={() => openReviewTab(tab.id)} onKeyDown={(event) => handleReviewTabKey(event, index)}>
+                  {tab.label}
+                  {tab.id === 'proctoring' && warningCount > 0 && (
+                    <span className="badge rounded-pill bg-warning-subtle text-warning-emphasis ms-2">{warningCount}<span className="visually-hidden"> warnings</span></span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            <div ref={reviewBodyRef} className="modal-body p-3 p-sm-4">
+              <div role="tabpanel" id="exam-review-panel-proctoring" aria-labelledby="exam-review-tab-proctoring" tabIndex={0} hidden={reviewTab !== 'proctoring'}>
+                <ProctoringReview attempt={inspectAttempt} />
+              </div>
+              <div role="tabpanel" id="exam-review-panel-answers" aria-labelledby="exam-review-tab-answers" tabIndex={0} hidden={reviewTab !== 'answers'}>
                 <div className="d-flex flex-column gap-3">
+                  {!inspectAttempt.paperSnapshot?.questions?.length && <p className="small text-muted mb-0">No questions are available for this attempt.</p>}
                   {inspectAttempt.paperSnapshot?.questions?.map((q, idx) => {
                     const studentAns = inspectAttempt.answers?.find(
                       (a) => String(a.questionId) === String(q._id)
@@ -302,20 +345,20 @@ const DriveResults = () => {
                     const marksAwarded = evaluation?.marksAwarded ?? 0;
 
                     return (
-                      <div key={idx} className="p-3 border rounded-3 bg-light">
-                        <div className="d-flex justify-content-between align-items-start mb-2">
-                          <div>
+                      <div key={q._id || idx} className="p-3 border rounded-3 bg-light">
+                        <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                          <div className="text-break">
                             <h6 className="fw-semibold mb-1">
                               Q{idx + 1}. {q.questionText}
                             </h6>
                             <div className="d-flex flex-wrap gap-2">
                               {q.subjectName && (
-                                <span className="badge bg-info-subtle text-info border" style={{ fontSize: '0.72rem' }}>
+                                <span className="badge bg-info-subtle text-info border text-wrap text-start" style={{ fontSize: '0.72rem' }}>
                                   Subject: {q.subjectName}
                                 </span>
                               )}
                               {q.paperTitle && (
-                                <span className="badge bg-light text-muted border" style={{ fontSize: '0.72rem' }}>
+                                <span className="badge bg-light text-muted border text-wrap text-start" style={{ fontSize: '0.72rem' }}>
                                   Paper: {q.paperTitle}
                                 </span>
                               )}
@@ -349,8 +392,8 @@ const DriveResults = () => {
 
                               return (
                                 <div key={optIdx} className="col-md-6">
-                                  <div className={`p-2 px-3 rounded-2 border small d-flex justify-content-between align-items-center ${bgClass}`}>
-                                    <span>{String.fromCharCode(65 + optIdx)}. {opt}</span>
+                                  <div className={`p-2 px-3 rounded-2 border small d-flex flex-wrap justify-content-between align-items-center gap-1 ${bgClass}`}>
+                                    <span className="text-break">{String.fromCharCode(65 + optIdx)}. {opt}</span>
                                     {isChosenByStudent && <span className="badge bg-secondary">Student Answer</span>}
                                     {isAnswerKey && !isChosenByStudent && <span className="badge bg-success">Correct Key</span>}
                                   </div>
@@ -370,15 +413,15 @@ const DriveResults = () => {
                   })}
                 </div>
               </div>
+            </div>
 
-              <div className="modal-footer">
-                <button type="button" className="btn btn-light" onClick={() => setInspectAttempt(null)}>
-                  Close Review
-                </button>
-              </div>
+            <div className="modal-footer border-top px-3 py-2">
+              <button type="button" className="btn btn-light" onClick={() => dialogRef.current.close()}>
+                Close Review
+              </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

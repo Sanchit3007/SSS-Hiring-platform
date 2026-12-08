@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
-import ExamProctoring, { ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
+import { ExamCameraPreview, ExamProctoringControls, ExamProctoringNotices, ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
 import ExamDeviceSetup, { useExamDevices } from '../../components/ExamDeviceSetup';
 import {
   Clock,
@@ -28,6 +28,8 @@ const buildAnswerPayload = (answers) => Object.entries(answers)
 const ActiveExam = ({ attemptId }) => {
   const navigate = useNavigate();
   const { admitAttempt, reset } = useExamDevices();
+  const runnerRef = useRef(null);
+  const headerRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -61,6 +63,17 @@ const ActiveExam = ({ attemptId }) => {
   // Submit Confirmation Modal
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const runner = runnerRef.current;
+    const header = headerRef.current;
+    if (!runner || !header) return;
+    const updateHeaderHeight = () => runner.style.setProperty('--exam-header-height', `${header.offsetHeight}px`);
+    updateHeaderHeight();
+    const observer = new ResizeObserver(updateHeaderHeight);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [loading]);
 
   // Fetch Attempt and initialize
   useEffect(() => {
@@ -210,23 +223,23 @@ const ActiveExam = ({ attemptId }) => {
   };
 
   return (
-    <div className="exam-runner d-flex flex-column min-vh-100 bg-light">
+    <div ref={runnerRef} className="exam-runner d-flex flex-column min-vh-100 bg-light">
       {/* Sticky Header with Countdown */}
-      <header className="exam-header py-3 px-4">
-        <div className="container-fluid d-flex flex-wrap justify-content-between align-items-center gap-3">
-          <div>
-            <h5 className="fw-bold mb-0 text-dark">{paperTitle}</h5>
-            <div className="text-muted small d-flex align-items-center gap-2 mt-1">
+      <header ref={headerRef} className="exam-header py-2 py-md-3 px-2 px-md-4">
+        <div className="container-fluid d-flex flex-wrap justify-content-between align-items-center gap-2 gap-md-3">
+          <div className="exam-question-summary">
+            <h5 className="fw-bold mb-0 text-dark text-break">{paperTitle}</h5>
+            <div className="text-muted small d-flex flex-wrap align-items-center gap-2 mt-1">
               <span>Question {currentQIndex + 1} of {questions.length} | Total Marks: {totalMarks}</span>
               {currentQ?.subjectName && (
-                <span className="badge bg-primary-subtle text-primary">
+                <span className="badge bg-primary-subtle text-primary text-wrap text-start">
                   {currentQ.subjectName}
                 </span>
               )}
             </div>
           </div>
 
-          <div className="d-flex align-items-center gap-3">
+          <div className="exam-header-actions d-flex flex-wrap align-items-center gap-2 gap-md-3">
             {/* Save Status Indicator */}
             <span className="small text-muted" role="status">{savingStatus}</span>
 
@@ -245,16 +258,19 @@ const ActiveExam = ({ attemptId }) => {
             >
               <Send size={15} /> Finish & Submit
             </button>
+
+            {proctoring.enabled && <ExamProctoringControls proctoring={proctoring} />}
           </div>
         </div>
         {deadline && <ExamWarnings warnings={proctoring.warnings} />}
+        {proctoring.enabled && <ExamProctoringNotices proctoring={proctoring} />}
       </header>
 
       {/* Main Examination Body */}
       <div className="container-fluid py-4 flex-grow-1">
-        <div className="row g-4 justify-content-center">
+        <div className={`exam-workspace${proctoring.enabled ? ' exam-workspace-active' : ''}`}>
           {/* Active Question Panel */}
-          <div className="col-lg-8 col-xl-9">
+          <div className="exam-question-panel">
             <AlertMessage message={error} onClose={() => setError('')} />
 
             {deadline && !proctoring.enabled && (
@@ -267,18 +283,18 @@ const ActiveExam = ({ attemptId }) => {
 
             {currentQ && proctoring.enabled ? (
               <div className="card custom-card p-4 p-md-5 mb-4 shadow-sm">
-                <div className="d-flex justify-content-between align-items-center mb-3">
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                   <div className="d-flex flex-wrap align-items-center gap-2">
                     <span className="badge bg-primary-subtle text-primary fw-bold px-3 py-2 rounded-pill">
                       Question #{currentQIndex + 1}
                     </span>
                     {currentQ.subjectName && (
-                      <span className="badge bg-info-subtle text-info border">
+                      <span className="badge bg-info-subtle text-info border text-wrap text-start text-break">
                         Subject: {currentQ.subjectName}
                       </span>
                     )}
                     {currentQ.paperTitle && (
-                      <span className="badge bg-light text-muted border d-none d-sm-inline">
+                      <span className="badge bg-light text-muted border d-none d-sm-inline text-wrap text-start text-break">
                         Paper: {currentQ.paperTitle}
                       </span>
                     )}
@@ -357,7 +373,7 @@ const ActiveExam = ({ attemptId }) => {
                 )}
 
                 {/* Controls Bar */}
-                <div className="d-flex justify-content-between align-items-center pt-3 border-top">
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 border-top">
                   <div>
                     {answers[String(currentQ._id)] !== undefined && (
                       <button
@@ -371,7 +387,7 @@ const ActiveExam = ({ attemptId }) => {
                     )}
                   </div>
 
-                  <div className="d-flex gap-2">
+                  <div className="d-flex gap-2 ms-auto">
                     <button
                       type="button"
                       className="btn btn-outline-custom d-flex align-items-center gap-1"
@@ -405,9 +421,8 @@ const ActiveExam = ({ attemptId }) => {
           </div>
 
           {/* Question Palette Sidebar */}
-          {proctoring.enabled && <div className="col-lg-4 col-xl-3">
-            <ExamProctoring proctoring={proctoring} />
-            <div className="card custom-card p-4 sticky-top" style={{ top: 85 }}>
+          {proctoring.enabled && <aside className="exam-sidebar" aria-label="Exam navigation and camera">
+            <div className="card custom-card p-4">
               <h6 className="fw-bold mb-3">Question Navigation Palette</h6>
 
               {/* Status Legend */}
@@ -508,7 +523,8 @@ const ActiveExam = ({ attemptId }) => {
                 <Send size={16} /> Finish Examination
               </button>
             </div>
-          </div>}
+            <ExamCameraPreview proctoring={proctoring} />
+          </aside>}
         </div>
       </div>
 

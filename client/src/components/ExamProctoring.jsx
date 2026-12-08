@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Video } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useExamDevices } from './ExamDeviceSetup';
 
@@ -6,8 +7,8 @@ const cameraMessages = {
   idle: 'Camera off',
   requesting: 'Waiting for camera permission…',
   active: 'Camera on',
-  interrupted: 'Camera interrupted. Reconnect it to continue monitoring.',
-  unavailable: 'Camera unavailable. Check your browser permissions and reconnect.',
+  interrupted: 'Camera interrupted',
+  unavailable: 'Camera unavailable',
 };
 
 const warningMessages = {
@@ -23,6 +24,8 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   const [detectionUnavailable, setDetectionUnavailable] = useState(false);
   const [deliveryFailed, setDeliveryFailed] = useState(false);
   const [warnings, setWarnings] = useState({ warningCount: 0, warningLimit: 3 });
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewId = useId();
   const mounted = useRef(false);
   const videoRef = useRef(null);
   const lastReported = useRef(new Map());
@@ -166,7 +169,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     };
   }, [camera, enabled, stream, report]);
 
-  return { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef, enterFullscreen, connectCamera: requestCamera, waitForEvents };
+  return { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef, previewId, previewOpen, setPreviewOpen, enterFullscreen, connectCamera: requestCamera, waitForEvents };
 }
 
 export function ExamWarnings({ warnings }) {
@@ -184,22 +187,59 @@ export function ExamWarnings({ warnings }) {
   );
 }
 
-export default function ExamProctoring({ proctoring }) {
-  const { fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, videoRef, enterFullscreen, connectCamera } = proctoring;
+export function ExamProctoringControls({ proctoring }) {
+  const { fullscreen, fullscreenUnavailable, camera, previewId, previewOpen, setPreviewOpen, enterFullscreen, connectCamera } = proctoring;
+  const reconnect = camera === 'unavailable' || camera === 'interrupted';
 
   return (
-    <section className="card custom-card p-3 mb-3" aria-labelledby="exam-proctoring-heading">
-      <h6 id="exam-proctoring-heading" className="fw-bold mb-2">Exam proctoring</h6>
-          <p className="small mb-2" role="status">
-            {fullscreen ? 'Fullscreen on' : fullscreenUnavailable ? 'Fullscreen unavailable' : 'Fullscreen off'} · {cameraMessages[camera]}
-          </p>
-          <div className="d-flex flex-wrap gap-2">
-            {!fullscreen && <button type="button" className="btn btn-sm btn-outline-primary" onClick={enterFullscreen}>Enter fullscreen</button>}
-            {(camera === 'unavailable' || camera === 'interrupted') && <button type="button" className="btn btn-sm btn-outline-primary" onClick={connectCamera}>Reconnect camera</button>}
-          </div>
-          <video ref={videoRef} autoPlay muted playsInline className={`rounded-2 mt-2 ${camera === 'active' ? 'd-block' : 'd-none'}`} width="160" aria-label="Your camera preview" />
-          {detectionUnavailable && <p className="text-warning-emphasis small mb-0 mt-2" role="status">Camera movement detection is unavailable.</p>}
-          {deliveryFailed && <p className="text-warning-emphasis small mb-0 mt-2" role="status">Some proctoring events could not be saved.</p>}
+    <div className="exam-proctoring-controls d-flex flex-wrap align-items-center gap-2">
+      <span className={`small d-inline-flex align-items-center gap-1 ${reconnect ? 'text-warning-emphasis' : 'text-muted'}`} role="status">
+        <Video size={16} aria-hidden="true" /> {cameraMessages[camera]}
+      </span>
+      {camera === 'active' && (
+        <button type="button" className="btn btn-sm btn-outline-secondary" aria-controls={previewId} aria-expanded={previewOpen}
+          onClick={() => setPreviewOpen(!previewOpen)}>
+          {previewOpen ? 'Hide preview' : 'Preview'}
+        </button>
+      )}
+      {reconnect && <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => connectCamera()}>Reconnect camera</button>}
+      {!fullscreen && (
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={enterFullscreen}
+          title={fullscreenUnavailable ? 'Fullscreen was unavailable. Try again.' : undefined}>
+          Enter fullscreen
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ExamProctoringNotices({ proctoring }) {
+  const { detectionUnavailable, deliveryFailed, fullscreenUnavailable, fullscreen } = proctoring;
+  if (!detectionUnavailable && !deliveryFailed && (!fullscreenUnavailable || fullscreen)) return null;
+
+  return (
+    <div className="text-warning-emphasis small mt-2" role="status">
+      {detectionUnavailable && <div>Camera movement detection is unavailable.</div>}
+      {deliveryFailed && <div>Some proctoring events could not be saved.</div>}
+      {fullscreenUnavailable && !fullscreen && <div>Fullscreen was unavailable. Try entering fullscreen again.</div>}
+    </div>
+  );
+}
+
+export function ExamCameraPreview({ proctoring }) {
+  const { camera, previewId, previewOpen, videoRef } = proctoring;
+  const visible = previewOpen && camera === 'active';
+  const panelRef = useRef(null);
+
+  useEffect(() => {
+    if (visible) panelRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [visible]);
+
+  return (
+    <section ref={panelRef} id={previewId} className={`exam-camera-panel ${visible ? 'card custom-card p-3' : 'exam-camera-panel-collapsed'}`}
+      aria-label="Camera preview" aria-hidden={!visible}>
+      <h6 className="small fw-semibold mb-2">Camera preview</h6>
+      <video ref={videoRef} autoPlay muted playsInline className="exam-camera-video" aria-label="Your camera preview" />
     </section>
   );
 }
