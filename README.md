@@ -35,7 +35,7 @@ The platform provides a complete ecosystem for end-to-end recruitment drives, ch
   - Server-synchronized countdown timer with automatic submission on expiration.
   - Fullscreen and tab activity monitoring, plus on-device camera checks for missing faces, multiple faces, and large changes in face position. Camera frames stay in the browser. Admins review timestamped events under **Examination Results → Inspect**. The deployed exam page needs HTTPS for camera access. [Face detection model](https://developers.google.com/edge/mediapipe/solutions/vision/face_detector)
   - Camera permission comes first. Students who decline return to the examination instructions. A separate fullscreen button starts a new attempt after camera access is ready, so setup runs before the timer and warning counter start.
-  - Fullscreen exits, hidden tabs, and sustained loss of exam window focus count toward three warnings per attempt. Events within three seconds of a warning share that warning. On the third warning, the server grades the latest answers and closes the attempt. Camera and face events are recorded for reviewer assessment.
+  - Fullscreen exits, hidden tabs, and loss of exam window focus count toward three warnings per attempt. Events within three seconds of a warning share that warning. On the third warning, the server grades the latest answers and closes the attempt. Camera and face events are recorded for reviewer assessment.
   - Palette navigation with Answered, Unanswered, and Flagged status.
   - Clear Selection and Option Switching.
   - Periodic draft answer auto-saving to prevent data loss on page refresh.

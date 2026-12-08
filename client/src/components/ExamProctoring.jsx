@@ -17,7 +17,8 @@ const warningMessages = {
   'window-blurred': 'The exam window lost focus. Return to the exam to continue.',
 };
 
-const windowBlurDelay = 900;
+const focusEventSettleMs = 120;
+const focusCheckMs = 250;
 const permissionPromptGrace = 300;
 
 export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers, onAutomaticSubmission) {
@@ -118,9 +119,9 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   useEffect(() => {
     if (!enabled) return;
     let wasFullscreen = Boolean(document.fullscreenElement);
+    let lastFocus = !document.hidden && document.hasFocus();
     let awayReported = false;
     let blurTimer;
-    let blurredAt;
     setFullscreen(wasFullscreen);
 
     const suppressWarning = () => activeDeviceRequests.current > 0 || performance.now() < suppressWarningsUntil.current;
@@ -129,21 +130,27 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       awayReported = true;
       report(type);
     };
-    const resume = () => {
-      if (document.hidden || !document.hasFocus()) return;
+    const clearBlur = () => {
       clearTimeout(blurTimer);
-      if (blurredAt !== undefined && performance.now() - blurredAt >= windowBlurDelay) {
-        reportAway('window-blurred');
-      }
-      blurredAt = undefined;
+      blurTimer = undefined;
+    };
+    const reportPendingBlur = () => {
+      if (blurTimer === undefined) return;
+      clearBlur();
+      reportAway(document.hidden ? 'tab-hidden' : 'window-blurred');
+    };
+    const resume = () => {
+      if (document.hidden) return;
+      lastFocus = true;
+      reportPendingBlur();
       awayReported = false;
     };
     const onWindowBlur = () => {
-      if (suppressWarning() || blurredAt !== undefined) return;
-      blurredAt = performance.now();
-      blurTimer = setTimeout(() => {
-        if (!document.hidden && !document.hasFocus()) reportAway('window-blurred');
-      }, windowBlurDelay);
+      lastFocus = false;
+      if (suppressWarning()) awayReported = true;
+      if (awayReported || blurTimer !== undefined) return;
+      // Give a tab visibility event time to identify the same switch.
+      blurTimer = setTimeout(reportPendingBlur, focusEventSettleMs);
     };
     const onFullscreenChange = () => {
       const nextFullscreen = Boolean(document.fullscreenElement);
@@ -156,18 +163,35 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     };
     const onVisibilityChange = () => {
       if (document.hidden) {
-        clearTimeout(blurTimer);
+        lastFocus = false;
+        clearBlur();
+        if (suppressWarning()) awayReported = true;
         reportAway('tab-hidden');
-      } else {
+      } else if (document.hasFocus()) {
         resume();
+      }
+    };
+    const checkFocus = () => {
+      const focused = !document.hidden && document.hasFocus();
+      if (suppressWarning()) {
+        clearBlur();
+        lastFocus = focused;
+        if (!focused) awayReported = true;
+      } else if (document.hidden) {
+        onVisibilityChange();
+      } else if (blurTimer === undefined && focused !== lastFocus) {
+        if (focused) resume();
+        else onWindowBlur();
       }
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', resume);
+    const focusTimer = setInterval(checkFocus, focusCheckMs);
     return () => {
-      clearTimeout(blurTimer);
+      clearInterval(focusTimer);
+      clearBlur();
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('blur', onWindowBlur);
