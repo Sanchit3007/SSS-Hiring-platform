@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
+import { ExamDeviceProvider } from './components/ExamDeviceSetup';
 
 // Public Pages
 import LandingPage from './pages/LandingPage';
@@ -230,22 +231,10 @@ function App() {
                   </ProtectedRoute>
                 }
               />
-              <Route
-                path="/student/exam-instructions/:driveId"
-                element={
-                  <ProtectedRoute allowedRoles={['student']}>
-                    <ExamInstructions />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/student/exam/:attemptId"
-                element={
-                  <ProtectedRoute allowedRoles={['student']}>
-                    <ExamRunner />
-                  </ProtectedRoute>
-                }
-              />
+              <Route element={<ProtectedRoute allowedRoles={['student']}><ExamDeviceProvider /></ProtectedRoute>}>
+                <Route path="/student/exam-instructions/:driveId" element={<ExamInstructions />} />
+                <Route path="/student/exam/:attemptId" element={<ExamRunner />} />
+              </Route>
               <Route
                 path="/student/exam-result/:attemptId"
                 element={

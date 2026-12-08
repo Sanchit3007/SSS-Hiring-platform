@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
+import ExamDeviceSetup, { cameraSetupMessage, useExamDevices } from '../../components/ExamDeviceSetup';
 import {
   FileCheck2,
   Clock,
   Award,
   AlertTriangle,
-  PlayCircle,
   ArrowLeft,
   CheckCircle2,
 } from 'lucide-react';
@@ -16,13 +16,17 @@ import {
 const ExamInstructions = () => {
   const { driveId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { admitAttempt, camera, exitFullscreen, reset } = useExamDevices();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
+  const [cameraDenied, setCameraDenied] = useState(Boolean(location.state?.cameraDenied));
 
   useEffect(() => {
+    reset();
     const fetchInstructions = async () => {
       try {
         setLoading(true);
@@ -38,7 +42,7 @@ const ExamInstructions = () => {
     };
 
     fetchInstructions();
-  }, [driveId]);
+  }, [driveId, reset]);
 
   const handleStartExam = async () => {
     try {
@@ -46,12 +50,21 @@ const ExamInstructions = () => {
       setError('');
       const res = await axiosClient.post(`/exams/start/${driveId}`);
       if (res.data.success) {
+        admitAttempt(res.data.attemptId);
         navigate(`/student/exam/${res.data.attemptId}`);
+        return;
       }
+      throw new Error('Failed to start examination');
     } catch (err) {
+      void exitFullscreen();
       setError(err.response?.data?.message || 'Failed to start examination');
       setStarting(false);
     }
+  };
+
+  const handleCameraDenied = () => {
+    reset();
+    setCameraDenied(true);
   };
 
   if (loading) return <LoadingSpinner text="Loading examination parameters..." />;
@@ -113,7 +126,7 @@ const ExamInstructions = () => {
               <div className="d-flex align-items-start gap-2">
                 <CheckCircle2 size={18} className="text-success flex-shrink-0 mt-1" />
                 <div>
-                  <strong>Timer Synchronization:</strong> The exam deadline is enforced on the server. The timer begins the moment you click Start Examination.
+                  <strong>Timer Synchronization:</strong> For a new attempt, the timer begins after you allow camera access and enter fullscreen. An active attempt keeps its original deadline.
                 </div>
               </div>
 
@@ -158,15 +171,10 @@ const ExamInstructions = () => {
 
             <div className="pt-3 border-top">
               {data?.canAttempt ? (
-                <button
-                  type="button"
-                  className="btn btn-primary-custom btn-lg d-inline-flex align-items-center gap-2"
-                  onClick={handleStartExam}
-                  disabled={starting}
-                >
-                  <PlayCircle size={22} />
-                  {starting ? 'Initiating Examination...' : data?.hasActiveAttempt ? 'Resume Active Exam' : 'Start Examination Now'}
-                </button>
+                <>
+                  {cameraDenied && camera === 'idle' && <p className="alert alert-warning small" role="alert">{cameraSetupMessage}</p>}
+                  <ExamDeviceSetup onReady={handleStartExam} onCameraDenied={handleCameraDenied} resume={data.hasActiveAttempt} starting={starting} />
+                </>
               ) : (
                 <div className="alert alert-info small mb-0">
                   You have already reached the maximum attempt limit ({drive?.maxAttempts}) for this recruitment drive.

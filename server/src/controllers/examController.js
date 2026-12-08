@@ -536,6 +536,7 @@ const getActiveAttempt = async (req, res, next) => {
     res.status(200).json({
       success: true,
       attemptId: attempt._id,
+      driveId: attempt.drive?._id || null,
       submissionStatus: attempt.submissionStatus,
       startTime: attempt.startTime,
       deadline: attempt.deadline,

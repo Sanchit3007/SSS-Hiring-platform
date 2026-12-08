@@ -4,6 +4,7 @@ import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
 import ExamProctoring, { ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
+import ExamDeviceSetup, { useExamDevices } from '../../components/ExamDeviceSetup';
 import {
   Clock,
   CheckCircle2,
@@ -26,6 +27,7 @@ const buildAnswerPayload = (answers) => Object.entries(answers)
 
 const ActiveExam = ({ attemptId }) => {
   const navigate = useNavigate();
+  const { admitAttempt, reset } = useExamDevices();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -47,13 +49,14 @@ const ActiveExam = ({ attemptId }) => {
     clearTimeout(saveTimer.current);
     navigate(`/student/exam-result/${attemptId}`, { replace: true });
   }, [attemptId, navigate]);
-  const proctoring = useExamProctoring(attemptId, submitInProgress, getProctoringAnswers, handleProctoringSubmission);
   const [flagged, setFlagged] = useState({});
   const [savingStatus, setSavingStatus] = useState('All changes saved');
 
   // Timer State
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [deadline, setDeadline] = useState(null);
+  const [driveId, setDriveId] = useState(null);
+  const proctoring = useExamProctoring(attemptId, Boolean(deadline) && !loading, submitInProgress, getProctoringAnswers, handleProctoringSubmission);
 
   // Submit Confirmation Modal
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -76,6 +79,7 @@ const ActiveExam = ({ attemptId }) => {
           setQuestions(res.data.questions || []);
           setPapers(res.data.papers || []);
           setDeadline(new Date(res.data.deadline));
+          setDriveId(res.data.driveId);
           proctoring.syncWarnings(res.data.proctoring);
 
           // Calculate initial remaining seconds
@@ -199,6 +203,12 @@ const ActiveExam = ({ attemptId }) => {
   const unansweredCount = Math.max(0, questions.length - answeredCount);
   const isUrgent = remainingSeconds < 300; // less than 5 minutes
 
+  const returnToStart = () => {
+    reset();
+    const startPage = driveId ? `/student/exam-instructions/${driveId}` : '/student/my-drives';
+    navigate(startPage, { replace: true, state: { cameraDenied: true } });
+  };
+
   return (
     <div className="exam-runner d-flex flex-column min-vh-100 bg-light">
       {/* Sticky Header with Countdown */}
@@ -247,7 +257,13 @@ const ActiveExam = ({ attemptId }) => {
           <div className="col-lg-8 col-xl-9">
             <AlertMessage message={error} onClose={() => setError('')} />
 
-            {deadline && !proctoring.enabled && <ExamProctoring proctoring={proctoring} />}
+            {deadline && !proctoring.enabled && (
+              <div className="card custom-card p-3">
+                <h6 className="fw-bold">Set up exam proctoring</h6>
+                <p className="small text-muted mb-2">Allow camera access, then enter fullscreen to open your questions.</p>
+                <ExamDeviceSetup onReady={() => admitAttempt(attemptId)} onCameraDenied={returnToStart} resume />
+              </div>
+            )}
 
             {currentQ && proctoring.enabled ? (
               <div className="card custom-card p-4 p-md-5 mb-4 shadow-sm">

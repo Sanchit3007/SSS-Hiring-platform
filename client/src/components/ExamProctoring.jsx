@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axiosClient from '../api/axiosClient';
+import { useExamDevices } from './ExamDeviceSetup';
 
 const cameraMessages = {
   idle: 'Camera off',
@@ -14,19 +15,15 @@ const warningMessages = {
   'tab-hidden': 'You left the exam tab. Keep the exam tab visible.',
 };
 
-export function useExamProctoring(attemptId, submitInProgress, getAnswers, onAutomaticSubmission) {
+export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers, onAutomaticSubmission) {
+  const { admittedAttemptId, camera, stream, requestCamera, requestFullscreen, cameraIsReady } = useExamDevices();
   const [enabled, setEnabled] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenUnavailable, setFullscreenUnavailable] = useState(false);
-  const [stream, setStream] = useState(null);
-  const [camera, setCamera] = useState('idle');
   const [detectionUnavailable, setDetectionUnavailable] = useState(false);
   const [deliveryFailed, setDeliveryFailed] = useState(false);
   const [warnings, setWarnings] = useState({ warningCount: 0, warningLimit: 3 });
   const mounted = useRef(false);
-  const requestedFullscreen = useRef(false);
-  const cameraPending = useRef(false);
-  const streamRef = useRef(null);
   const videoRef = useRef(null);
   const lastReported = useRef(new Map());
   const pendingEvents = useRef(new Set());
@@ -40,11 +37,6 @@ export function useExamProctoring(attemptId, submitInProgress, getAnswers, onAut
     mounted.current = true;
     return () => {
       mounted.current = false;
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      if (requestedFullscreen.current && document.fullscreenElement === document.documentElement) {
-        document.exitFullscreen().catch(() => {});
-      }
     };
   }, []);
 
@@ -73,59 +65,36 @@ export function useExamProctoring(attemptId, submitInProgress, getAnswers, onAut
   const waitForEvents = useCallback(() => Promise.all(pendingEvents.current), []);
 
   const enterFullscreen = async () => {
-    if (document.fullscreenElement) return;
-    try {
-      requestedFullscreen.current = true;
-      await document.documentElement.requestFullscreen();
-      if (!mounted.current && document.fullscreenElement === document.documentElement) {
-        await document.exitFullscreen();
-        return;
-      }
-      if (mounted.current) setFullscreenUnavailable(false);
-    } catch {
-      if (mounted.current) {
-        setFullscreenUnavailable(true);
-        report('fullscreen-unavailable');
-      }
-    }
+    const entered = await requestFullscreen();
+    if (!mounted.current) return;
+    setFullscreenUnavailable(!entered);
+    if (!entered) report('fullscreen-unavailable');
   };
 
-  const connectCamera = async () => {
-    if (cameraPending.current) return;
-    cameraPending.current = true;
-    setCamera('requesting');
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    setStream(null);
-    try {
-      const media = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-        audio: false,
-      });
-      if (!mounted.current) {
-        media.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      streamRef.current = media;
-      setStream(media);
-      setCamera('active');
-      report('camera-started');
-    } catch {
-      if (mounted.current) {
-        setCamera('unavailable');
-        report('camera-unavailable');
-      }
-    } finally {
-      cameraPending.current = false;
-    }
-  };
+  useEffect(() => {
+    if (enabled || !ready || admittedAttemptId !== attemptId) return;
+    const startMonitoring = () => {
+      if (!document.hidden && cameraIsReady() && document.fullscreenElement === document.documentElement) setEnabled(true);
+    };
+    startMonitoring();
+    document.addEventListener('fullscreenchange', startMonitoring);
+    document.addEventListener('visibilitychange', startMonitoring);
+    return () => {
+      document.removeEventListener('fullscreenchange', startMonitoring);
+      document.removeEventListener('visibilitychange', startMonitoring);
+    };
+  }, [admittedAttemptId, attemptId, camera, cameraIsReady, enabled, ready]);
 
-  const start = () => {
-    setEnabled(true);
-    report('monitoring-started');
-    void enterFullscreen();
-    void connectCamera();
-  };
+  useEffect(() => {
+    if (enabled) report('monitoring-started');
+  }, [enabled, report]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    if (camera === 'active') report('camera-started');
+    else if (camera === 'unavailable') report('camera-unavailable');
+    else if (camera === 'interrupted') report('camera-interrupted');
+  }, [camera, enabled, report]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -149,44 +118,22 @@ export function useExamProctoring(attemptId, submitInProgress, getAnswers, onAut
   }, [enabled, report]);
 
   useEffect(() => {
-    if (!stream || !videoRef.current) return;
+    if (!enabled || !stream || !videoRef.current) return;
     const video = videoRef.current;
-    const track = stream.getVideoTracks()[0];
     let canceled = false;
-    let muteTimer;
-    const interrupted = () => {
-      if (canceled) return;
-      setCamera('interrupted');
-      report('camera-interrupted');
-    };
-    const muted = () => {
-      clearTimeout(muteTimer);
-      muteTimer = setTimeout(interrupted, 2000);
-    };
-    const resumed = () => {
-      clearTimeout(muteTimer);
-      setCamera('active');
-    };
-    track.addEventListener('ended', interrupted);
-    track.addEventListener('mute', muted);
-    track.addEventListener('unmute', resumed);
-    if (track.readyState === 'ended') interrupted();
-    else if (track.muted) muted();
     video.srcObject = stream;
-    video.play().catch(interrupted);
+    video.play().catch(() => {
+      if (!canceled) report('camera-interrupted');
+    });
 
     return () => {
       canceled = true;
-      clearTimeout(muteTimer);
-      track.removeEventListener('ended', interrupted);
-      track.removeEventListener('mute', muted);
-      track.removeEventListener('unmute', resumed);
       video.srcObject = null;
     };
-  }, [stream, report]);
+  }, [enabled, stream, report]);
 
   useEffect(() => {
-    if (camera !== 'active' || !stream || !videoRef.current) return;
+    if (!enabled || camera !== 'active' || !stream || !videoRef.current) return;
     const video = videoRef.current;
     let canceled = false;
     let detector;
@@ -217,9 +164,9 @@ export function useExamProctoring(attemptId, submitInProgress, getAnswers, onAut
       stopMonitoring?.();
       detector?.close();
     };
-  }, [camera, stream, report]);
+  }, [camera, enabled, stream, report]);
 
-  return { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef, start, enterFullscreen, connectCamera, waitForEvents };
+  return { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef, enterFullscreen, connectCamera: requestCamera, waitForEvents };
 }
 
 export function ExamWarnings({ warnings }) {
@@ -238,13 +185,11 @@ export function ExamWarnings({ warnings }) {
 }
 
 export default function ExamProctoring({ proctoring }) {
-  const { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, videoRef, start, enterFullscreen, connectCamera } = proctoring;
+  const { fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, videoRef, enterFullscreen, connectCamera } = proctoring;
 
   return (
     <section className="card custom-card p-3 mb-3" aria-labelledby="exam-proctoring-heading">
       <h6 id="exam-proctoring-heading" className="fw-bold mb-2">Exam proctoring</h6>
-      {enabled ? (
-        <>
           <p className="small mb-2" role="status">
             {fullscreen ? 'Fullscreen on' : fullscreenUnavailable ? 'Fullscreen unavailable' : 'Fullscreen off'} · {cameraMessages[camera]}
           </p>
@@ -255,13 +200,6 @@ export default function ExamProctoring({ proctoring }) {
           <video ref={videoRef} autoPlay muted playsInline className={`rounded-2 mt-2 ${camera === 'active' ? 'd-block' : 'd-none'}`} width="160" aria-label="Your camera preview" />
           {detectionUnavailable && <p className="text-warning-emphasis small mb-0 mt-2" role="status">Camera movement detection is unavailable.</p>}
           {deliveryFailed && <p className="text-warning-emphasis small mb-0 mt-2" role="status">Some proctoring events could not be saved.</p>}
-        </>
-      ) : (
-        <>
-          <p className="small text-muted mb-2">Enable fullscreen and allow camera access. Camera analysis happens on this device. Exam reviewers receive timestamped events.</p>
-          <button type="button" className="btn btn-primary-custom align-self-start" onClick={start}>Enable proctoring and open exam</button>
-        </>
-      )}
     </section>
   );
 }
