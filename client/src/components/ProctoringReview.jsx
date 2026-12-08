@@ -6,6 +6,7 @@ const eventLabels = {
   'fullscreen-exited': 'Exited fullscreen',
   'fullscreen-unavailable': 'Fullscreen unavailable',
   'tab-hidden': 'Left the exam tab',
+  'window-blurred': 'Exam window lost focus',
   'camera-started': 'Camera connected',
   'camera-unavailable': 'Camera unavailable or permission denied',
   'camera-interrupted': 'Camera interrupted',

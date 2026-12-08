@@ -148,7 +148,7 @@ const ExamInstructions = () => {
                 <CheckCircle2 size={18} className="text-success flex-shrink-0 mt-1" />
                 <div>
                   <strong>Exam proctoring.</strong> Use a browser with fullscreen and allow camera access. Camera frames stay on this device. Reviewers receive timestamped fullscreen, tab, camera, and face detection events.
-                  Leaving fullscreen or hiding the exam tab can earn a warning. Your exam is automatically submitted on the third warning. Camera and face detection events go to reviewers.
+                  Leaving fullscreen, hiding the exam tab, or switching away from the exam window can earn a warning. Your exam is automatically submitted on the third warning. Camera and face detection events go to reviewers.
                 </div>
               </div>
 

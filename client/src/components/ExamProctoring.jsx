@@ -14,7 +14,11 @@ const cameraMessages = {
 const warningMessages = {
   'fullscreen-exited': 'You exited fullscreen. Return to fullscreen to continue.',
   'tab-hidden': 'You left the exam tab. Keep the exam tab visible.',
+  'window-blurred': 'The exam window lost focus. Return to the exam to continue.',
 };
+
+const windowBlurDelay = 900;
+const permissionPromptGrace = 300;
 
 export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers, onAutomaticSubmission) {
   const { admittedAttemptId, camera, stream, requestCamera, requestFullscreen, cameraIsReady } = useExamDevices();
@@ -30,6 +34,8 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   const videoRef = useRef(null);
   const lastReported = useRef(new Map());
   const pendingEvents = useRef(new Set());
+  const activeDeviceRequests = useRef(0);
+  const suppressWarningsUntil = useRef(0);
 
   const syncWarnings = useCallback((serverWarnings) => {
     if (!serverWarnings) return;
@@ -67,8 +73,18 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
 
   const waitForEvents = useCallback(() => Promise.all(pendingEvents.current), []);
 
+  const requestExamDevice = async (action) => {
+    activeDeviceRequests.current++;
+    try {
+      return await action();
+    } finally {
+      activeDeviceRequests.current--;
+      suppressWarningsUntil.current = performance.now() + permissionPromptGrace;
+    }
+  };
+
   const enterFullscreen = async () => {
-    const entered = await requestFullscreen();
+    const entered = await requestExamDevice(requestFullscreen);
     if (!mounted.current) return;
     setFullscreenUnavailable(!entered);
     if (!entered) report('fullscreen-unavailable');
@@ -102,21 +118,60 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   useEffect(() => {
     if (!enabled) return;
     let wasFullscreen = Boolean(document.fullscreenElement);
+    let awayReported = false;
+    let blurTimer;
+    let blurredAt;
     setFullscreen(wasFullscreen);
+
+    const suppressWarning = () => activeDeviceRequests.current > 0 || performance.now() < suppressWarningsUntil.current;
+    const reportAway = (type) => {
+      if (awayReported || suppressWarning()) return;
+      awayReported = true;
+      report(type);
+    };
+    const resume = () => {
+      if (document.hidden || !document.hasFocus()) return;
+      clearTimeout(blurTimer);
+      if (blurredAt !== undefined && performance.now() - blurredAt >= windowBlurDelay) {
+        reportAway('window-blurred');
+      }
+      blurredAt = undefined;
+      awayReported = false;
+    };
+    const onWindowBlur = () => {
+      if (suppressWarning() || blurredAt !== undefined) return;
+      blurredAt = performance.now();
+      blurTimer = setTimeout(() => {
+        if (!document.hidden && !document.hasFocus()) reportAway('window-blurred');
+      }, windowBlurDelay);
+    };
     const onFullscreenChange = () => {
       const nextFullscreen = Boolean(document.fullscreenElement);
-      if (wasFullscreen && !nextFullscreen) report('fullscreen-exited');
+      if (wasFullscreen && !nextFullscreen && !suppressWarning()) {
+        if (document.hidden || !document.hasFocus()) reportAway(document.hidden ? 'tab-hidden' : 'fullscreen-exited');
+        else report('fullscreen-exited');
+      }
       wasFullscreen = nextFullscreen;
       setFullscreen(nextFullscreen);
     };
     const onVisibilityChange = () => {
-      if (document.hidden) report('tab-hidden');
+      if (document.hidden) {
+        clearTimeout(blurTimer);
+        reportAway('tab-hidden');
+      } else {
+        resume();
+      }
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', resume);
     return () => {
+      clearTimeout(blurTimer);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('focus', resume);
     };
   }, [enabled, report]);
 
@@ -169,7 +224,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     };
   }, [camera, enabled, stream, report]);
 
-  return { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef, previewId, previewOpen, setPreviewOpen, enterFullscreen, connectCamera: requestCamera, waitForEvents };
+  return { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef, previewId, previewOpen, setPreviewOpen, enterFullscreen, connectCamera: () => requestExamDevice(requestCamera), waitForEvents };
 }
 
 export function ExamWarnings({ warnings }) {

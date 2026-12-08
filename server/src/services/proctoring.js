@@ -3,6 +3,7 @@ const eventTypes = [
   'fullscreen-exited',
   'fullscreen-unavailable',
   'tab-hidden',
+  'window-blurred',
   'camera-started',
   'camera-unavailable',
   'camera-interrupted',
@@ -12,7 +13,7 @@ const eventTypes = [
   'face-movement',
 ];
 
-const warningEventTypes = ['fullscreen-exited', 'tab-hidden'];
+const warningEventTypes = ['fullscreen-exited', 'tab-hidden', 'window-blurred'];
 const warningLimit = 3;
 const warningMergeMs = 3000;
 
