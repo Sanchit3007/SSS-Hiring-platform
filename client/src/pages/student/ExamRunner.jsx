@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
+import ExamProctoring, { ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
 import {
   Clock,
   CheckCircle2,
@@ -23,8 +24,7 @@ const buildAnswerPayload = (answers) => Object.entries(answers)
     ? { questionId, textAnswer: answer }
     : { questionId, selectedOption: answer });
 
-const ExamRunner = () => {
-  const { attemptId } = useParams();
+const ActiveExam = ({ attemptId }) => {
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
@@ -41,6 +41,13 @@ const ExamRunner = () => {
   const saveTimer = useRef(null);
   const saveQueue = useRef(Promise.resolve());
   const submitInProgress = useRef(false);
+  const getProctoringAnswers = useCallback(() => buildAnswerPayload(latestAnswers.current), []);
+  const handleProctoringSubmission = useCallback(() => {
+    submitInProgress.current = true;
+    clearTimeout(saveTimer.current);
+    navigate(`/student/exam-result/${attemptId}`, { replace: true });
+  }, [attemptId, navigate]);
+  const proctoring = useExamProctoring(attemptId, submitInProgress, getProctoringAnswers, handleProctoringSubmission);
   const [flagged, setFlagged] = useState({});
   const [savingStatus, setSavingStatus] = useState('All changes saved');
 
@@ -69,6 +76,7 @@ const ExamRunner = () => {
           setQuestions(res.data.questions || []);
           setPapers(res.data.papers || []);
           setDeadline(new Date(res.data.deadline));
+          proctoring.syncWarnings(res.data.proctoring);
 
           // Calculate initial remaining seconds
           const diff = Math.max(0, Math.floor((new Date(res.data.deadline) - new Date()) / 1000));
@@ -159,6 +167,7 @@ const ExamRunner = () => {
     try {
       setSubmitting(true);
       setError('');
+      await proctoring.waitForEvents();
 
       const res = await axiosClient.post(`/exams/submit/${attemptId}`, {
         answers: buildAnswerPayload(latestAnswers.current),
@@ -222,11 +231,13 @@ const ExamRunner = () => {
               type="button"
               className="btn btn-primary-custom d-flex align-items-center gap-1 btn-sm px-3"
               onClick={() => setShowSubmitModal(true)}
+              disabled={!proctoring.enabled || submitting}
             >
               <Send size={15} /> Finish & Submit
             </button>
           </div>
         </div>
+        {deadline && <ExamWarnings warnings={proctoring.warnings} />}
       </header>
 
       {/* Main Examination Body */}
@@ -236,7 +247,9 @@ const ExamRunner = () => {
           <div className="col-lg-8 col-xl-9">
             <AlertMessage message={error} onClose={() => setError('')} />
 
-            {currentQ ? (
+            {deadline && !proctoring.enabled && <ExamProctoring proctoring={proctoring} />}
+
+            {currentQ && proctoring.enabled ? (
               <div className="card custom-card p-4 p-md-5 mb-4 shadow-sm">
                 <div className="d-flex justify-content-between align-items-center mb-3">
                   <div className="d-flex flex-wrap align-items-center gap-2">
@@ -376,7 +389,8 @@ const ExamRunner = () => {
           </div>
 
           {/* Question Palette Sidebar */}
-          <div className="col-lg-4 col-xl-3">
+          {proctoring.enabled && <div className="col-lg-4 col-xl-3">
+            <ExamProctoring proctoring={proctoring} />
             <div className="card custom-card p-4 sticky-top" style={{ top: 85 }}>
               <h6 className="fw-bold mb-3">Question Navigation Palette</h6>
 
@@ -478,7 +492,7 @@ const ExamRunner = () => {
                 <Send size={16} /> Finish Examination
               </button>
             </div>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -541,4 +555,7 @@ const ExamRunner = () => {
   );
 };
 
-export default ExamRunner;
+export default function ExamRunner() {
+  const { attemptId } = useParams();
+  return <ActiveExam key={attemptId} attemptId={attemptId} />;
+}

@@ -108,6 +108,7 @@ const getAttemptDetail = async (req, res, next) => {
     const { attemptId } = req.params;
 
     const attempt = await ExamAttempt.findById(attemptId)
+      .select('+proctoringEvents +proctoringWarnings')
       .populate('student', 'name email phone profile')
       .populate('drive', 'name jobTitle createdBy stages passingCriteria');
 

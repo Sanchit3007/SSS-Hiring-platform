@@ -1,4 +1,11 @@
 const mongoose = require('mongoose');
+const { eventTypes } = require('../services/proctoring');
+
+const proctoringEventSchema = new mongoose.Schema({
+  _id: { type: String, required: true },
+  type: { type: String, enum: eventTypes, required: true },
+  recordedAt: { type: Date, required: true },
+});
 
 const examAttemptSchema = new mongoose.Schema(
   {
@@ -77,6 +84,8 @@ const examAttemptSchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
+    proctoringEvents: { type: [proctoringEventSchema], default: undefined, select: false },
+    proctoringWarnings: { type: [proctoringEventSchema], default: undefined, select: false },
     answers: [
       {
         questionId: {
@@ -122,6 +131,10 @@ const examAttemptSchema = new mongoose.Schema(
     submittedAt: {
       type: Date,
       default: null,
+    },
+    submissionReason: {
+      type: String,
+      enum: ['proctoring-warning-limit'],
     },
   },
   {

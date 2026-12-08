@@ -6,6 +6,7 @@ const ExamAttempt = require('../models/ExamAttempt');
 const CandidateProgress = require('../models/CandidateProgress');
 const { logActivity } = require('../services/activityLogger');
 const { evaluateAnswer, prepareAttemptAnswers } = require('../services/examAnswers');
+const { eventTypes, warningEventTypes, warningLimit, warningMergeMs, proctoringSummary } = require('../services/proctoring');
 
 /**
  * Sanitize questions for student client - removes correct answers and explanations!
@@ -136,6 +137,72 @@ const calculateAttemptScore = (paperSnapshot, answers = []) => {
     wrongCount,
     unansweredCount,
   };
+};
+
+const gradingFields = ({ score, totalMarks, percentage, isPassed }) => ({ score, totalMarks, percentage, isPassed });
+const draftVersionFilter = (attempt) => ({ __v: attempt.__v ?? { $exists: false } });
+
+const finalizeExpiredAttempt = async (attempt) => {
+  if (!attempt || attempt.submissionStatus !== 'in-progress') return attempt;
+
+  const score = calculateAttemptScore(attempt.paperSnapshot, attempt.answers);
+  const finalized = await ExamAttempt.findOneAndUpdate(
+    { _id: attempt._id, submissionStatus: 'in-progress', ...draftVersionFilter(attempt) },
+    { $set: { ...gradingFields(score), submissionStatus: 'auto-submitted', submittedAt: attempt.deadline } },
+    { new: true }
+  );
+  if (finalized) return finalized;
+  return finalizeExpiredAttempt(await ExamAttempt.findById(attempt._id));
+};
+
+const alreadySubmitted = (attempt) => ({
+  success: true,
+  alreadySubmitted: true,
+  message: 'Exam was already submitted',
+  result: { ...gradingFields(attempt), submittedAt: attempt.submittedAt, submissionReason: attempt.submissionReason },
+});
+
+const recordSubmissionProgress = async (attempt, scoreResult, req) => {
+  const now = attempt.submittedAt;
+  await CandidateProgress.findOneAndUpdate(
+    {
+      student: req.user._id,
+      drive: attempt.drive?._id || attempt.drive,
+      overallStatus: { $ne: 'rejected' },
+      roundEvaluations: { $not: { $elemMatch: { stageName: 'Examination', status: 'rejected' } } },
+    },
+    {
+      $set: {
+        'roundEvaluations.0.score': scoreResult.score,
+        'roundEvaluations.0.status': scoreResult.isPassed ? 'cleared' : 'pending',
+        'roundEvaluations.0.evaluatedAt': now,
+      },
+      $push: {
+        stageHistory: {
+          fromStage: 'Examination',
+          toStage: 'Examination',
+          status: scoreResult.isPassed ? 'passed' : 'evaluated',
+          changedBy: req.user._id,
+          changedAt: now,
+          reason: `Exam completed. Score: ${scoreResult.score}/${scoreResult.totalMarks} (${scoreResult.percentage}%)`,
+        },
+      },
+    }
+  );
+
+  await logActivity({
+    actor: req.user,
+    action: 'EXAM_SUBMITTED',
+    resourceType: 'ExamAttempt',
+    resourceId: attempt._id,
+    metadata: {
+      score: scoreResult.score,
+      isPassed: scoreResult.isPassed,
+      submissionStatus: attempt.submissionStatus,
+      ...(attempt.submissionReason && { submissionReason: attempt.submissionReason }),
+    },
+    req,
+  });
 };
 
 /**
@@ -286,15 +353,7 @@ const startExam = async (req, res, next) => {
     if (existingAttempt) {
       // Check if deadline has passed
       if (now > new Date(existingAttempt.deadline)) {
-        // Auto-submit expired attempt
-        const result = calculateAttemptScore(existingAttempt.paperSnapshot, existingAttempt.answers);
-        existingAttempt.score = result.score;
-        existingAttempt.totalMarks = result.totalMarks;
-        existingAttempt.percentage = result.percentage;
-        existingAttempt.isPassed = result.isPassed;
-        existingAttempt.submissionStatus = 'auto-submitted';
-        existingAttempt.submittedAt = existingAttempt.deadline;
-        await existingAttempt.save();
+        await finalizeExpiredAttempt(existingAttempt);
 
         // Continue to check if student can start a new attempt
       } else {
@@ -408,7 +467,7 @@ const getActiveAttempt = async (req, res, next) => {
   try {
     const { attemptId } = req.params;
 
-    const attempt = await ExamAttempt.findById(attemptId).populate({
+    let attempt = await ExamAttempt.findById(attemptId).select('+proctoringWarnings').populate({
       path: 'drive',
       populate: {
         path: 'selectedPapers',
@@ -433,15 +492,8 @@ const getActiveAttempt = async (req, res, next) => {
 
     const justExpired = attempt.submissionStatus === 'in-progress' && now > new Date(attempt.deadline);
     if (justExpired) {
-      // Auto submit
-      const result = calculateAttemptScore(attempt.paperSnapshot, attempt.answers);
-      attempt.score = result.score;
-      attempt.totalMarks = result.totalMarks;
-      attempt.percentage = result.percentage;
-      attempt.isPassed = result.isPassed;
-      attempt.submissionStatus = 'auto-submitted';
-      attempt.submittedAt = attempt.deadline;
-      await attempt.save();
+      attempt = await finalizeExpiredAttempt(attempt);
+      if (!attempt) return res.status(404).json({ success: false, message: 'Exam attempt not found' });
     }
 
     if (attempt.submissionStatus === 'submitted' || attempt.submissionStatus === 'auto-submitted') {
@@ -449,7 +501,7 @@ const getActiveAttempt = async (req, res, next) => {
         success: true,
         attemptId: attempt._id,
         submissionStatus: attempt.submissionStatus,
-        ...(justExpired && {
+        ...(justExpired && !attempt.submissionReason && {
           isExpired: true,
           message: 'Exam time has expired and your answers have been automatically submitted.',
         }),
@@ -459,6 +511,7 @@ const getActiveAttempt = async (req, res, next) => {
           percentage: attempt.percentage,
           isPassed: attempt.isPassed,
           submissionStatus: attempt.submissionStatus,
+          submissionReason: attempt.submissionReason,
           submittedAt: attempt.submittedAt,
         },
       });
@@ -492,6 +545,7 @@ const getActiveAttempt = async (req, res, next) => {
       totalMarks: attempt.paperSnapshot.totalMarks,
       papers: attempt.paperSnapshot.papers || [],
       savedAnswers: attempt.answers,
+      proctoring: proctoringSummary(attempt),
     });
   } catch (err) {
     next(err);
@@ -543,7 +597,7 @@ const saveAnswers = async (req, res, next) => {
 
     const saved = await ExamAttempt.updateOne(
       { _id: attempt._id, submissionStatus: 'in-progress', deadline: { $gte: new Date(now.getTime() - 15000) } },
-      { $set: { answers: prepared } },
+      { $set: { answers: prepared }, $inc: { __v: 1 } },
       { runValidators: true }
     );
     if (!saved.matchedCount) return res.status(409).json({ success: false, message: 'This attempt can no longer be updated' });
@@ -553,6 +607,89 @@ const saveAnswers = async (req, res, next) => {
       message: 'Answers saved',
       savedCount: prepared.length,
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const recordProctoringEvent = async (req, res, next) => {
+  try {
+    const { attemptId } = req.params;
+    const { id, type, answers } = req.body || {};
+    if (typeof id !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) || !eventTypes.includes(type)) {
+      return res.status(400).json({ success: false, message: 'Invalid proctoring event' });
+    }
+
+    const recordedAt = new Date();
+    const activeAttempt = {
+      _id: attemptId,
+      student: req.user._id,
+      submissionStatus: 'in-progress',
+      deadline: { $gte: recordedAt },
+    };
+    const event = { _id: id, type, recordedAt };
+    const appendEvent = { $each: [event], $slice: -200 };
+
+    if (warningEventTypes.includes(type)) {
+      for (let retry = 0; retry < 6; retry++) {
+        const attempt = await ExamAttempt.findOne({ _id: attemptId, student: req.user._id })
+          .select('+proctoringEvents +proctoringWarnings');
+        if (!attempt) return res.status(404).json({ success: false, message: 'Exam attempt not found' });
+
+        const summary = proctoringSummary(attempt);
+        const warnings = attempt.proctoringWarnings || [];
+        const state = { success: true, proctoring: summary, submissionReason: attempt.submissionReason };
+        if (attempt.submissionStatus === 'submitted' || attempt.submissionStatus === 'auto-submitted') return res.json(state);
+        if (attempt.submissionStatus !== 'in-progress' || attempt.deadline < recordedAt) {
+          return res.status(404).json({ success: false, message: 'Active exam attempt not found' });
+        }
+        if (warnings.some((warning) => warning._id === id) || attempt.proctoringEvents?.some((entry) => entry._id === id)) {
+          return res.json(state);
+        }
+
+        const lastWarning = warnings.at(-1);
+        const addsWarning = !lastWarning || recordedAt - lastWarning.recordedAt >= warningMergeMs;
+        const filter = {
+          ...activeAttempt,
+          'proctoringEvents._id': { $ne: id },
+          [`proctoringWarnings.${summary.warningCount}`]: { $exists: false },
+        };
+        const update = { $push: { proctoringEvents: appendEvent } };
+        let score;
+        if (addsWarning) update.$push.proctoringWarnings = event;
+        if (addsWarning && summary.warningCount + 1 === warningLimit) {
+          const submittedAnswers = Array.isArray(answers) ? prepareAttemptAnswers(attempt.paperSnapshot.questions, answers) : null;
+          if (!submittedAnswers) Object.assign(filter, draftVersionFilter(attempt));
+          score = calculateAttemptScore(attempt.paperSnapshot, submittedAnswers || attempt.answers);
+          update.$set = {
+            ...gradingFields(score),
+            ...(submittedAnswers && { answers: submittedAnswers }),
+            submissionStatus: 'auto-submitted',
+            submittedAt: recordedAt,
+            submissionReason: 'proctoring-warning-limit',
+          };
+        }
+
+        const saved = await ExamAttempt.findOneAndUpdate(filter, update, { new: true, runValidators: true })
+          .select('+proctoringWarnings');
+        if (!saved) continue;
+        if (score) await recordSubmissionProgress(saved, score, req);
+        return res.json({ success: true, proctoring: proctoringSummary(saved), submissionReason: saved.submissionReason });
+      }
+
+      return res.status(409).json({ success: false, message: 'Could not update warnings for this attempt.' });
+    }
+
+    const result = await ExamAttempt.updateOne(
+      { ...activeAttempt, 'proctoringEvents._id': { $ne: id } },
+      { $push: { proctoringEvents: appendEvent } },
+      { runValidators: true }
+    );
+    if (!result.matchedCount && !await ExamAttempt.exists({ ...activeAttempt, 'proctoringEvents._id': id })) {
+      return res.status(404).json({ success: false, message: 'Active exam attempt not found' });
+    }
+
+    return res.sendStatus(204);
   } catch (err) {
     next(err);
   }
@@ -582,85 +719,37 @@ const submitExam = async (req, res, next) => {
       });
     }
 
-    // If already submitted, return existing result safely
     if (attempt.submissionStatus === 'submitted' || attempt.submissionStatus === 'auto-submitted') {
-      return res.status(200).json({
-        success: true,
-        alreadySubmitted: true,
-        message: 'Exam was already submitted',
-        result: {
-          score: attempt.score,
-          totalMarks: attempt.totalMarks,
-          percentage: attempt.percentage,
-          isPassed: attempt.isPassed,
-          submittedAt: attempt.submittedAt,
-        },
-      });
+      return res.json(alreadySubmitted(attempt));
     }
 
-    // Update with final answers if provided
-    if (Array.isArray(answers)) {
-      const prepared = prepareAttemptAnswers(attempt.paperSnapshot.questions, answers);
-      if (!prepared) return res.status(400).json({ success: false, message: 'Invalid exam answers' });
-      attempt.answers = prepared;
-      attempt.markModified('answers');
-    }
+    const prepared = Array.isArray(answers) ? prepareAttemptAnswers(attempt.paperSnapshot.questions, answers) : null;
+    if (Array.isArray(answers) && !prepared) return res.status(400).json({ success: false, message: 'Invalid exam answers' });
 
     const now = new Date();
     const isAutoSubmitted = now > new Date(attempt.deadline.getTime() + 10000);
 
-    // Calculate score strictly on server using paper snapshot
-    const scoreResult = calculateAttemptScore(attempt.paperSnapshot, attempt.answers);
-
-    attempt.score = scoreResult.score;
-    attempt.totalMarks = scoreResult.totalMarks;
-    attempt.percentage = scoreResult.percentage;
-    attempt.isPassed = scoreResult.isPassed;
-    attempt.submissionStatus = isAutoSubmitted ? 'auto-submitted' : 'submitted';
-    attempt.submittedAt = now;
-
-    await attempt.save();
-
-    // Update candidate progress recruitment pipeline
-    await CandidateProgress.findOneAndUpdate(
-      {
-        student: req.user._id,
-        drive: attempt.drive._id,
-        overallStatus: { $ne: 'rejected' },
-        roundEvaluations: { $not: { $elemMatch: { stageName: 'Examination', status: 'rejected' } } },
-      },
+    const scoreResult = calculateAttemptScore(attempt.paperSnapshot, prepared || attempt.answers);
+    const finalized = await ExamAttempt.findOneAndUpdate(
+      { _id: attempt._id, submissionStatus: attempt.submissionStatus, ...(!prepared && draftVersionFilter(attempt)) },
       {
         $set: {
-          'roundEvaluations.0.score': scoreResult.score,
-          'roundEvaluations.0.status': scoreResult.isPassed ? 'cleared' : 'pending',
-          'roundEvaluations.0.evaluatedAt': now,
+          ...gradingFields(scoreResult),
+          ...(prepared && { answers: prepared }),
+          submissionStatus: isAutoSubmitted ? 'auto-submitted' : 'submitted',
+          submittedAt: now,
         },
-        $push: {
-          stageHistory: {
-            fromStage: 'Examination',
-            toStage: 'Examination',
-            status: scoreResult.isPassed ? 'passed' : 'evaluated',
-            changedBy: req.user._id,
-            changedAt: now,
-            reason: `Exam completed. Score: ${scoreResult.score}/${scoreResult.totalMarks} (${scoreResult.percentage}%)`,
-          },
-        },
-      }
-    );
-
-    await logActivity({
-      actor: req.user,
-      action: 'EXAM_SUBMITTED',
-      resourceType: 'ExamAttempt',
-      resourceId: attempt._id,
-      metadata: {
-        score: scoreResult.score,
-        totalMarks: scoreResult.totalMarks,
-        isPassed: scoreResult.isPassed,
-        submissionStatus: attempt.submissionStatus,
       },
-      req,
-    });
+      { new: true }
+    );
+    if (!finalized) {
+      const current = await ExamAttempt.findById(attempt._id);
+      if (current?.submissionStatus === 'submitted' || current?.submissionStatus === 'auto-submitted') {
+        return res.json(alreadySubmitted(current));
+      }
+      return res.status(409).json({ success: false, message: 'The latest answers are still being saved. Submit again.' });
+    }
+    await recordSubmissionProgress(finalized, scoreResult, req);
 
     res.status(200).json({
       success: true,
@@ -670,7 +759,7 @@ const submitExam = async (req, res, next) => {
         totalMarks: scoreResult.totalMarks,
         percentage: scoreResult.percentage,
         isPassed: scoreResult.isPassed,
-        submittedAt: attempt.submittedAt,
+        submittedAt: finalized.submittedAt,
         correctCount: scoreResult.correctCount,
         wrongCount: scoreResult.wrongCount,
         unansweredCount: scoreResult.unansweredCount,
@@ -686,5 +775,6 @@ module.exports = {
   startExam,
   getActiveAttempt,
   saveAnswers,
+  recordProctoringEvent,
   submitExam,
 };

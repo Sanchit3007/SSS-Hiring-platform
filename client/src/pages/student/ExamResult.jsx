@@ -56,6 +56,9 @@ const ExamResult = () => {
             <p className="text-muted small mb-4">
               {hasResult ? 'Your assessment has been graded.' : 'Open your exam history to check for a recorded score.'}
             </p>
+            {attempt?.submissionReason === 'proctoring-warning-limit' && (
+              <p className="alert alert-warning small" role="status">Your exam was automatically submitted after the third proctoring warning.</p>
+            )}
 
             {hasResult && (
               <>

@@ -131,6 +131,14 @@ const ExamInstructions = () => {
                 </div>
               </div>
 
+              <div className="d-flex align-items-start gap-2">
+                <CheckCircle2 size={18} className="text-success flex-shrink-0 mt-1" />
+                <div>
+                  <strong>Exam proctoring.</strong> Use a browser with fullscreen and allow camera access. Camera frames stay on this device. Reviewers receive timestamped fullscreen, tab, camera, and face detection events.
+                  Leaving fullscreen or hiding the exam tab can earn a warning. Your exam is automatically submitted on the third warning. Camera and face detection events go to reviewers.
+                </div>
+              </div>
+
               {papers.some((p) => p.negativeMarking?.enabled) && (
                 <div className="d-flex align-items-start gap-2 text-warning-emphasis bg-warning-subtle p-2 rounded-2">
                   <AlertTriangle size={18} className="flex-shrink-0 mt-1 text-warning" />

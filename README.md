@@ -33,6 +33,8 @@ The platform provides a complete ecosystem for end-to-end recruitment drives, ch
 - **Cheat-Resistant Examination Experience**:
   - Pre-exam guidelines and attempt constraints.
   - Server-synchronized countdown timer with automatic submission on expiration.
+  - Fullscreen and tab activity monitoring, plus on-device camera checks for missing faces, multiple faces, and large changes in face position. Camera frames stay in the browser. Admins review timestamped events under **Examination Results → Inspect**. The deployed exam page needs HTTPS for camera access. [Face detection model](https://developers.google.com/edge/mediapipe/solutions/vision/face_detector)
+  - Fullscreen exits and hidden tabs count toward three warnings per attempt. Events within three seconds of a warning share that warning. On the third warning, the server grades the latest answers and closes the attempt. Camera and face events are recorded for reviewer assessment.
   - Palette navigation with Answered, Unanswered, and Flagged status.
   - Clear Selection and Option Switching.
   - Periodic draft answer auto-saving to prevent data loss on page refresh.
@@ -286,7 +288,29 @@ VERIFICATION SUMMARY: 21 PASSED, 0 FAILED
 
 ## 8. Deploy the frontend and API
 
-Deploy `client` as a Vercel static site and run `server` as a separate Node web service. If the API is already hosted, use its existing HTTPS URL.
+Deploy `client` as a static site and run `server` as a Node web service. The Vercel and Render settings below are examples. Use the deployment URLs and equivalent settings from your own hosting providers.
+
+### Settings for any hosting provider
+
+| Set on | Setting | Example |
+| --- | --- | --- |
+| Frontend build environment | `VITE_API_URL` | `https://api.example.com/api` |
+| Backend runtime environment | `CLIENT_URL` | `https://app.example.com` |
+| Frontend host | SPA fallback | Serve `index.html` for app routes such as `/login` |
+
+Use the actual browser origin for `CLIENT_URL`, including the scheme and any non-default port. The value is the frontend origin, so it ends at the hostname or port. If the frontend and API share an origin through a reverse proxy, use `/api` as the frontend API base and route `/api/*` to Express before the SPA fallback. The Vercel configuration included here uses a separate API URL.
+
+Use `npm run build:deploy` from `client` as the hosted frontend build command. It rejects missing, localhost, and malformed API settings before publishing the build. Rebuild the frontend after changing `VITE_API_URL`. Redeploy or restart the backend after changing `CLIENT_URL`. Set `MONGODB_URI` and `JWT_SECRET` on the backend host.
+
+### Verify each deployment
+
+Run this from the repository root with Node.js and your actual public URLs. It checks API and database health, direct navigation to `/login`, the login CORS headers for separate origins, and the API response to an empty login request. It exits with a failure status that can stop a post-deployment CI step.
+
+```bash
+node server/scripts/checkDeployment.mjs https://app.example.com https://api.example.com/api
+```
+
+Then sign in from the deployed frontend with a test account. In the browser's Network tab, verify that `auth/login` goes to the expected API. This catches a frontend bundle built with an outdated `VITE_API_URL` and verifies account access.
 
 ### Express API on Render
 
@@ -306,7 +330,7 @@ Deploy `client` as a Vercel static site and run `server` as a separate Node web 
 
 ### Vite frontend on Vercel
 
-1. Set the Root Directory to `client` and the Framework Preset to Vite. Use `npm run build` and output directory `dist`. The `client/vercel.json` rewrite handles direct visits to routes such as `/login`.
+1. Set the Root Directory to `client` and the Framework Preset to Vite. Use `npm run build:deploy` and output directory `dist`. The `client/vercel.json` rewrite handles direct visits to routes such as `/login`.
 2. Under Settings → Environment Variables, set `VITE_API_URL` to `https://sss-hiring-platform.onrender.com/api`. Enable it for Production or the deployment environment you are testing, then redeploy so Vite includes the value in the bundle.
 3. If you moved from another frontend host, update Render's `CLIENT_URL` to the site origin you now use and redeploy the API. For production, use `https://sss-hiring-platform.vercel.app`.
 4. Try signing in. In the browser's Network tab, the request should go to `https://sss-hiring-platform.onrender.com/api/auth/login`. If it still targets `localhost`, check that the variable was set for the deployment you opened. If the browser reports a CORS error, check that `CLIENT_URL` matches the origin in the address bar.

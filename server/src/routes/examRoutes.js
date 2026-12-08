@@ -11,6 +11,7 @@ router.get('/instructions/:driveId', examController.getExamInstructions);
 router.post('/start/:driveId', examController.startExam);
 router.get('/attempt/:attemptId', examController.getActiveAttempt);
 router.post('/save-answers/:attemptId', examController.saveAnswers);
+router.post('/attempt/:attemptId/proctoring-events', examController.recordProctoringEvent);
 router.post('/submit/:attemptId', examController.submitExam);
 
 module.exports = router;

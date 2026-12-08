@@ -15,6 +15,20 @@ import {
   Award,
 } from 'lucide-react';
 
+const proctoringLabels = {
+  'monitoring-started': 'Proctoring enabled',
+  'fullscreen-exited': 'Exited fullscreen',
+  'fullscreen-unavailable': 'Fullscreen unavailable',
+  'tab-hidden': 'Exam tab became hidden',
+  'camera-started': 'Camera connected',
+  'camera-unavailable': 'Camera unavailable or permission denied',
+  'camera-interrupted': 'Camera interrupted',
+  'face-detection-unavailable': 'Face detection unavailable',
+  'face-not-detected': 'No face detected for several samples',
+  'multiple-faces': 'Multiple faces detected',
+  'face-movement': 'Large change in face position',
+};
+
 const DriveResults = () => {
   const { driveId } = useParams();
   const [drive, setDrive] = useState(null);
@@ -257,6 +271,26 @@ const DriveResults = () => {
               </div>
 
               <div className="modal-body p-4">
+                <section className="mb-4" aria-labelledby="proctoring-review-heading">
+                  <h6 id="proctoring-review-heading" className="fw-bold">Proctoring events</h6>
+                  <p className="small text-muted">
+                    Warnings: {inspectAttempt.proctoringWarnings?.length || 0}.
+                    {inspectAttempt.submissionReason === 'proctoring-warning-limit' && ' Automatically submitted after the third warning.'}
+                  </p>
+                  {inspectAttempt.proctoringEvents?.length ? (
+                    <ul className="list-group" style={{ maxHeight: 240, overflowY: 'auto' }}>
+                      {[...inspectAttempt.proctoringEvents].reverse().map((event) => (
+                        <li key={event._id} className="list-group-item d-flex flex-wrap justify-content-between gap-2 small">
+                          <span>{proctoringLabels[event.type] || event.type}</span>
+                          {inspectAttempt.proctoringWarnings?.some((warning) => warning._id === event._id) && (
+                            <span className="badge bg-warning-subtle text-warning-emphasis">Warning</span>
+                          )}
+                          <time className="text-muted" dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="small text-muted mb-0">No proctoring events were recorded.</p>}
+                </section>
                 <div className="d-flex flex-column gap-3">
                   {inspectAttempt.paperSnapshot?.questions?.map((q, idx) => {
                     const studentAns = inspectAttempt.answers?.find(
