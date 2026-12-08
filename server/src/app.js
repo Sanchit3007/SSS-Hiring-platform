@@ -24,10 +24,20 @@ const app = express();
 app.use(helmet());
 
 // Cross-Origin Resource Sharing
-const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+const clientOrigin = process.env.CLIENT_URL?.trim().replace(/\/+$/, '');
+const allowedClientOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+
+if (clientOrigin) {
+  allowedClientOrigins.push(clientOrigin);
+}
+
+if (process.env.NODE_ENV === 'production') {
+  allowedClientOrigins.push('https://sss-hiring-platform.vercel.app');
+}
+
 app.use(
   cors({
-    origin: [clientUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: allowedClientOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
