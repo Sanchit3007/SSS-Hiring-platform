@@ -284,25 +284,31 @@ VERIFICATION SUMMARY: 21 PASSED, 0 FAILED
 
 ---
 
-## 8. Render Deployment Preparation (Future Phase)
+## 8. Deploy the frontend and API
 
-When deploying to Render:
-1. **Database**: Use a cloud-hosted MongoDB Atlas cluster (e.g. `mongodb+srv://<user>:<password>@cluster0.mongodb.net/hiring_platform`).
-2. **Backend Web Service on Render**:
-   - Root directory: `server`
-   - Build Command: `npm install`
-   - Start Command: `npm start`
-   - Environment Variables:
-     - `NODE_ENV=production`
-     - `PORT=5000`
-     - `MONGODB_URI=<Your MongoDB Atlas Connection String>`
-     - `JWT_SECRET=<Strong 32+ character random secret>`
-     - `JWT_EXPIRES_IN=30m`
-     - `CLIENT_URL=https://your-frontend-app.onrender.com`
-3. **Frontend Static Site on Render**:
-   - Root directory: `client`
-   - Build Command: `npm install && npm run build`
-   - Publish Directory: `dist`
-   - Environment Variables:
-     - `VITE_API_URL=https://your-backend-api.onrender.com/api`
-   - Add a rewrite rule for Single Page Applications: `/*` -> `/index.html` (HTTP 200).
+Deploy `client` as a Vercel static site and run `server` as a separate Node web service. If the API is already hosted, use its existing HTTPS URL.
+
+### Express API on Render
+
+1. Create a Web Service with root directory `server`, build command `npm ci`, start command `npm start`, and health check path `/api/health`. Render supplies `PORT`.
+2. Set the following variables in the API host's dashboard.
+
+   ```dotenv
+   NODE_ENV=production
+   MONGODB_URI=<hosted MongoDB connection string with database name>
+   JWT_SECRET=<strong random secret>
+   JWT_EXPIRES_IN=30m
+   CLIENT_URL=https://sss-hiring-platform.vercel.app
+   ```
+
+   Set `CLIENT_URL` to the exact origin users visit, with no trailing slash or `/login` path. If you use MongoDB Atlas, add the backend host's outbound addresses to the Atlas IP access list.
+3. Open `https://sss-hiring-platform.onrender.com/api/health` and check for HTTP 200 with `status: UP` and `database: connected` in the JSON response. Use your own Render hostname if you deploy a separate API service.
+
+### Vite frontend on Vercel
+
+1. Set the Root Directory to `client` and the Framework Preset to Vite. Use `npm run build` and output directory `dist`. The `client/vercel.json` rewrite handles direct visits to routes such as `/login`.
+2. Under Settings → Environment Variables, set `VITE_API_URL` to `https://sss-hiring-platform.onrender.com/api`. Enable it for Production or the deployment environment you are testing, then redeploy so Vite includes the value in the bundle.
+3. If you moved from another frontend host, update Render's `CLIENT_URL` to the site origin you now use and redeploy the API. For production, use `https://sss-hiring-platform.vercel.app`.
+4. Try signing in. In the browser's Network tab, the request should go to `https://sss-hiring-platform.onrender.com/api/auth/login`. If it still targets `localhost`, check that the variable was set for the deployment you opened. If the browser reports a CORS error, check that `CLIENT_URL` matches the origin in the address bar.
+
+The database used by the hosted API must contain the accounts you want to sign in with. Use your existing database or migrate the accounts you need. Keep the shared demo accounts out of the production database.
