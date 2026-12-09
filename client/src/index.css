@@ -134,8 +134,17 @@ body {
 }
 
 @media (min-width: 576px) {
+  .dashboard-drive-list {
+    display: grid;
+    grid-auto-rows: 1fr;
+  }
+
   .dashboard-drive-row {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dashboard-drive-details {
+    align-self: start;
   }
 }
 
