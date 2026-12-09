@@ -4,6 +4,8 @@ import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ProtectedRoute from './components/ProtectedRoute';
+import DesktopRequired from './components/DesktopRequired';
+import { isMobileBrowser } from './utils/examDevicePolicy';
 import { ExamDeviceProvider } from './components/ExamDeviceSetup';
 
 // Public Pages
@@ -43,6 +45,8 @@ import ExamHistory from './pages/student/ExamHistory';
 import RecruitmentProgress from './pages/student/RecruitmentProgress';
 
 function App() {
+  if (isMobileBrowser()) return <DesktopRequired />;
+
   return (
     <AuthProvider>
       <Router>
