@@ -23,6 +23,7 @@ const focusCheckMs = 100;
 const visibleFocusCheckMs = 32;
 const permissionPromptGrace = 300;
 const speechFrameTimeoutMs = 5000;
+const speechRecoveryDelayMs = 750;
 const proctoringRequestTimeoutMs = 5000;
 const proctoringRetryDelayMs = 500;
 
@@ -35,6 +36,8 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   const [detectionUnavailable, setDetectionUnavailable] = useState(false);
   const [personDetectionUnavailable, setPersonDetectionUnavailable] = useState(false);
   const [speechDetectionUnavailable, setSpeechDetectionUnavailable] = useState(false);
+  const [speechRecovering, setSpeechRecovering] = useState(false);
+  const [speechRestart, setSpeechRestart] = useState(0);
   const [deliveryFailed, setDeliveryFailed] = useState(false);
   const [warnings, setWarnings] = useState({ warningCount: 0, warningLimit: 3 });
   const mounted = useRef(false);
@@ -42,6 +45,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   const lastReported = useRef(new Map());
   const pendingEvents = useRef(new Set());
   const supportsSpeechMonitoringStatus = useRef(false);
+  const speechRecoveryAttempted = useRef(false);
   const activeDeviceRequests = useRef(0);
   const suppressWarningsUntil = useRef(0);
 
@@ -319,6 +323,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
 
   useEffect(() => {
     if (!enabled) return;
+    if (microphone !== 'active') setSpeechRecovering(false);
     if (microphone === 'unavailable') report('microphone-unavailable');
     if (microphone === 'interrupted') report('microphone-interrupted');
   }, [enabled, microphone, report]);
@@ -329,6 +334,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     let detector;
     let initialized = false;
     let watchdog;
+    let recoveryTimer;
     let lastFrameAt;
     let receivingFrames = false;
     const dispose = () => detector?.destroy().catch(() => {});
@@ -336,6 +342,22 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       receivingFrames = false;
       setSpeechDetectionUnavailable(true);
       report('speech-detection-unavailable');
+      if (speechRecoveryAttempted.current || submitInProgress.current) {
+        setSpeechRecovering(false);
+        return;
+      }
+      speechRecoveryAttempted.current = true;
+      setSpeechRecovering(true);
+      recoveryTimer = setTimeout(() => {
+        if (submitInProgress.current) {
+          setSpeechRecovering(false);
+          return;
+        }
+        if (microphoneContext.state !== 'running' && microphoneContext.state !== 'closed') {
+          void microphoneContext.resume().catch(() => {});
+        }
+        setSpeechRestart((restart) => restart + 1);
+      }, speechRecoveryDelayMs);
     };
     const start = async () => {
       try {
@@ -347,6 +369,9 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
             lastFrameAt = performance.now();
             if (receivingFrames) return;
             receivingFrames = true;
+            clearTimeout(recoveryTimer);
+            speechRecoveryAttempted.current = false;
+            setSpeechRecovering(false);
             setSpeechDetectionUnavailable(false);
             report('speech-monitoring-started');
           },
@@ -383,14 +408,18 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     return () => {
       canceled = true;
       clearInterval(watchdog);
+      clearTimeout(recoveryTimer);
       if (initialized) void dispose();
     };
-  }, [enabled, microphone, microphoneContext, microphoneStream, report]);
+  }, [enabled, microphone, microphoneContext, microphoneStream, report, speechRestart, submitInProgress]);
 
   return { enabled, fullscreen, fullscreenUnavailable, camera, microphone, detectionUnavailable,
-    personDetectionUnavailable, speechDetectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef,
+    personDetectionUnavailable, speechDetectionUnavailable, speechRecovering, deliveryFailed, warnings, syncWarnings, videoRef,
     enterFullscreen, connectCamera: () => requestExamDevice(requestCamera),
-    connectMicrophone: () => requestExamDevice(requestMicrophone), waitForEvents };
+    connectMicrophone: () => {
+      speechRecoveryAttempted.current = false;
+      return requestExamDevice(requestMicrophone);
+    }, waitForEvents };
 }
 
 export function ExamWarnings({ warnings }) {
@@ -451,7 +480,8 @@ export function ExamProctoringControls({ proctoring }) {
 }
 
 export function ExamProctoringNotices({ proctoring }) {
-  const { detectionUnavailable, personDetectionUnavailable, speechDetectionUnavailable, deliveryFailed, fullscreenUnavailable, fullscreen } = proctoring;
+  const { detectionUnavailable, personDetectionUnavailable, speechDetectionUnavailable, speechRecovering,
+    deliveryFailed, fullscreenUnavailable, fullscreen } = proctoring;
   if (!detectionUnavailable && !personDetectionUnavailable && !speechDetectionUnavailable &&
     !deliveryFailed && (!fullscreenUnavailable || fullscreen)) return null;
 
@@ -459,7 +489,9 @@ export function ExamProctoringNotices({ proctoring }) {
     <div className="text-warning-emphasis small mt-2" role="status">
       {detectionUnavailable && <div>Camera movement detection is unavailable.</div>}
       {personDetectionUnavailable && <div>Second-person detection is unavailable.</div>}
-      {speechDetectionUnavailable && <div>Speech detection is unavailable. Use <strong>Reconnect microphone</strong> in the exam header to retry.</div>}
+      {speechRecovering && <div>Trying to restore speech detection…</div>}
+      {speechDetectionUnavailable && !speechRecovering &&
+        <div>Speech detection is unavailable. Use <strong>Reconnect microphone</strong> in the exam header to retry.</div>}
       {deliveryFailed && <div>Some proctoring events could not be saved.</div>}
       {fullscreenUnavailable && !fullscreen && <div>Fullscreen was unavailable. Try entering fullscreen again.</div>}
     </div>
