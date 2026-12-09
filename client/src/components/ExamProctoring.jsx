@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Video } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useExamDevices } from './ExamDeviceSetup';
+import { isExamFullscreen } from '../utils/examFullscreen';
 
 const cameraMessages = {
   idle: 'Camera off',
@@ -12,7 +13,7 @@ const cameraMessages = {
 };
 
 const warningMessages = {
-  'fullscreen-exited': 'You exited fullscreen. Return to fullscreen to continue.',
+  'fullscreen-exited': 'The exam is no longer using the full screen. Return to fullscreen to continue.',
   'tab-hidden': 'You left the exam tab. Keep the exam tab visible.',
   'window-blurred': 'The exam window lost focus. Return to the exam to continue.',
 };
@@ -109,7 +110,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     if (enabled || !ready || admittedAttemptId !== attemptId) return;
     const startMonitoring = () => {
       if (!document.hidden && cameraIsReady() && microphoneIsReady() &&
-        document.fullscreenElement === document.documentElement) {
+        isExamFullscreen()) {
         setFullscreen(true);
         setEnabled(true);
       }
@@ -117,9 +118,11 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     startMonitoring();
     document.addEventListener('fullscreenchange', startMonitoring);
     document.addEventListener('visibilitychange', startMonitoring);
+    window.addEventListener('resize', startMonitoring);
     return () => {
       document.removeEventListener('fullscreenchange', startMonitoring);
       document.removeEventListener('visibilitychange', startMonitoring);
+      window.removeEventListener('resize', startMonitoring);
     };
   }, [admittedAttemptId, attemptId, camera, cameraIsReady, enabled, microphone, microphoneIsReady, ready]);
 
@@ -136,7 +139,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
 
   useEffect(() => {
     if (!enabled) return;
-    let wasFullscreen = document.fullscreenElement === document.documentElement;
+    let wasFullscreen = isExamFullscreen();
     let lastFocus = !document.hidden && document.hasFocus();
     let awayReported = false;
     let blurTimer;
@@ -163,7 +166,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       if (document.hidden) return;
       lastFocus = true;
       reportPendingBlur();
-      awayReported = false;
+      if (wasFullscreen) awayReported = false;
     };
     const onWindowBlur = () => {
       lastFocus = false;
@@ -173,13 +176,14 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       blurTimer = setTimeout(reportPendingBlur, focusEventSettleMs);
     };
     const onFullscreenChange = () => {
-      const nextFullscreen = document.fullscreenElement === document.documentElement;
-      if (wasFullscreen && !nextFullscreen && !suppressWarning()) {
-        if (document.hidden || !document.hasFocus()) reportAway(document.hidden ? 'tab-hidden' : 'fullscreen-exited');
-        else report('fullscreen-exited');
-      }
+      const nextFullscreen = isExamFullscreen();
+      if (nextFullscreen === wasFullscreen) return;
       wasFullscreen = nextFullscreen;
       setFullscreen(nextFullscreen);
+      if (!nextFullscreen) {
+        clearBlur();
+        reportAway(document.hidden ? 'tab-hidden' : 'fullscreen-exited');
+      } else if (document.hasFocus()) resume();
     };
     const onVisibilityChange = () => {
       if (document.hidden) {
@@ -193,6 +197,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     };
     const checkFocus = () => {
       lastFocusCheck = performance.now();
+      onFullscreenChange();
       const focused = !document.hidden && document.hasFocus();
       if (suppressWarning()) {
         clearBlur();
@@ -214,6 +219,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', resume);
+    window.addEventListener('resize', onFullscreenChange);
     const focusTimer = setInterval(checkFocus, focusCheckMs);
     focusFrame = requestAnimationFrame(checkVisibleFocus);
     return () => {
@@ -224,6 +230,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('focus', resume);
+      window.removeEventListener('resize', onFullscreenChange);
     };
   }, [enabled, report]);
 
@@ -359,13 +366,17 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
         lastFrameAt ??= performance.now();
         watchdog = setInterval(() => {
           if (document.hidden || lastFrameAt === null || performance.now() - lastFrameAt < speechFrameTimeoutMs) return;
+          console.warn('Speech detection stopped receiving audio', { audioContextState: microphoneContext.state });
           unavailable();
           lastFrameAt = null;
         }, speechFrameTimeoutMs);
-      } catch {
+      } catch (error) {
         void dispose();
         detector = undefined;
-        if (!canceled) unavailable();
+        if (!canceled) {
+          console.warn('Speech detection could not start', error);
+          unavailable();
+        }
       }
     };
     void start();
@@ -414,7 +425,7 @@ export function ExamWarnings({ warnings }) {
 }
 
 export function ExamProctoringControls({ proctoring }) {
-  const { fullscreen, fullscreenUnavailable, camera, microphone,
+  const { fullscreen, fullscreenUnavailable, camera, microphone, speechDetectionUnavailable,
     enterFullscreen, connectCamera, connectMicrophone } = proctoring;
   const reconnect = camera === 'unavailable' || camera === 'interrupted';
 
@@ -424,7 +435,7 @@ export function ExamProctoringControls({ proctoring }) {
         <Video size={16} aria-hidden="true" /> {cameraMessages[camera]}
       </span>
       {reconnect && <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => connectCamera()}>Reconnect camera</button>}
-      {microphone !== 'active' && (
+      {(microphone !== 'active' || speechDetectionUnavailable) && (
         <button type="button" className="btn btn-sm btn-outline-primary" onClick={connectMicrophone} disabled={microphone === 'requesting'}>
           {microphone === 'requesting' ? 'Connecting microphone…' : 'Reconnect microphone'}
         </button>
@@ -448,7 +459,7 @@ export function ExamProctoringNotices({ proctoring }) {
     <div className="text-warning-emphasis small mt-2" role="status">
       {detectionUnavailable && <div>Camera movement detection is unavailable.</div>}
       {personDetectionUnavailable && <div>Second-person detection is unavailable.</div>}
-      {speechDetectionUnavailable && <div>Speech detection is unavailable.</div>}
+      {speechDetectionUnavailable && <div>Speech detection is unavailable. Use <strong>Reconnect microphone</strong> in the exam header to retry.</div>}
       {deliveryFailed && <div>Some proctoring events could not be saved.</div>}
       {fullscreenUnavailable && !fullscreen && <div>Fullscreen was unavailable. Try entering fullscreen again.</div>}
     </div>

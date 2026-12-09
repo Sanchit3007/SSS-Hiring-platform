@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import ExamCameraCheck from './ExamCameraCheck';
+import { isExamFullscreen } from '../utils/examFullscreen';
 
 const ExamDevices = createContext(null);
 export const useExamDevices = () => useContext(ExamDevices);
@@ -261,7 +262,7 @@ export function ExamDeviceProvider() {
   const requestFullscreen = useCallback(async () => {
     const audioContext = microphoneContextRef.current;
     if (audioContext?.state === 'suspended') void audioContext.resume().catch(() => {});
-    if (document.fullscreenElement === document.documentElement) return true;
+    if (document.fullscreenElement === document.documentElement) return isExamFullscreen();
     const generation = fullscreenGeneration.current;
     try {
       await document.documentElement.requestFullscreen();
@@ -270,7 +271,7 @@ export function ExamDeviceProvider() {
         return false;
       }
       ownsFullscreen.current = true;
-      return document.fullscreenElement === document.documentElement;
+      return isExamFullscreen();
     } catch {
       return false;
     }

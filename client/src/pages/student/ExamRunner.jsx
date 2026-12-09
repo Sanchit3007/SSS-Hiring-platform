@@ -5,6 +5,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
 import { ExamProctoringControls, ExamProctoringNotices, ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
 import ExamDeviceSetup, { useExamDevices } from '../../components/ExamDeviceSetup';
+import { isExamFullscreen } from '../../utils/examFullscreen';
 import {
   Clock,
   CheckCircle2,
@@ -161,8 +162,7 @@ const ActiveExam = ({ attemptId }) => {
     }, delay);
   };
 
-  const acceptsExamInput = () => canInteract && !submitInProgress.current &&
-    document.fullscreenElement === document.documentElement;
+  const acceptsExamInput = () => canInteract && !submitInProgress.current && isExamFullscreen();
 
   const openSubmitModal = () => {
     if (acceptsExamInput()) setShowSubmitModal(true);
@@ -301,7 +301,7 @@ const ActiveExam = ({ attemptId }) => {
             {proctoring.enabled && !proctoring.fullscreen && (
               <div className="card custom-card p-4" role="status">
                 <h6 className="fw-bold mb-2">Return to fullscreen to continue</h6>
-                <p className="mb-0">Use <strong>Enter fullscreen</strong> in the exam header. The timer is still running.</p>
+                <p className="mb-0">Close Split View if it’s open, then use <strong>Enter fullscreen</strong> in the exam header. The timer is still running.</p>
               </div>
             )}
 
