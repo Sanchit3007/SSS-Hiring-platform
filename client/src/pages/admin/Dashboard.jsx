@@ -7,6 +7,8 @@ import {
   BookOpen,
   FileText,
   Briefcase,
+  ChartNoAxesColumnIncreasing,
+  Layers,
   Users,
   PlusCircle,
   ArrowRight,
@@ -134,14 +136,14 @@ const AdminDashboard = () => {
       {/* Quick Launch & Recent Drives */}
       <div className="row g-4">
         <div className="col-lg-8">
-          <div className="card custom-card">
-            <div className="card-header card-header-clean d-flex justify-content-between align-items-center">
-              <div className="d-flex align-items-center gap-2">
-                <Briefcase size={18} className="text-primary" />
-                <span>Active Recruitment Drives</span>
-              </div>
-              <Link to="/admin/drives" className="text-primary small text-decoration-none fw-semibold">
-                View All Drives &rarr;
+          <section className="card custom-card overflow-hidden" aria-labelledby="dashboard-drives-heading">
+            <div className="card-header card-header-clean d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-3">
+              <h3 className="h6 fw-semibold mb-0 d-flex align-items-center gap-2" id="dashboard-drives-heading">
+                <Briefcase size={18} className="text-primary flex-shrink-0" aria-hidden="true" />
+                Active Recruitment Drives
+              </h3>
+              <Link to="/admin/drives" className="d-inline-flex align-items-center gap-1 text-primary small text-decoration-none fw-semibold">
+                View all drives <ArrowRight size={14} aria-hidden="true" />
               </Link>
             </div>
             <div className="card-body p-0">
@@ -154,39 +156,48 @@ const AdminDashboard = () => {
                   .
                 </div>
               ) : (
-                <div className="list-group list-group-flush">
+                <ul className="list-group list-group-flush" role="list">
                   {recentDrives.map((drive) => (
-                    <div key={drive._id} className="list-group-item p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                      <div>
-                        <div className="d-flex align-items-center gap-2 mb-1">
-                          <h6 className="fw-bold mb-0">{drive.name}</h6>
-                          <span className={`badge-custom badge-${drive.status}`}>{drive.status}</span>
+                    <li key={drive._id} className="list-group-item dashboard-drive-row px-3 py-3">
+                      <div className="dashboard-drive-details">
+                        <h4 className="h6 fw-semibold text-dark mb-1">{drive.name}</h4>
+                        <div className="d-flex flex-wrap align-items-center gap-2 small mb-2">
+                          <span className="text-muted">{drive.jobTitle}</span>
+                          <span className={`badge-custom badge-${drive.status} py-1`}>{drive.status}</span>
+                          <code className="badge bg-light text-dark text-wrap text-start border">
+                            <span className="visually-hidden">Drive code </span>{drive.driveCode}
+                          </code>
                         </div>
-                        <div className="text-muted small">
-                          Role: <span className="text-dark fw-medium">{drive.jobTitle}</span> | Drive Code:{' '}
-                          <span className="badge bg-light text-dark font-monospace border">{drive.driveCode}</span>
-                        </div>
-                        <div className="text-muted small mt-1">
-                          Candidates: <strong>{drive.stats?.registeredCandidates || 0}</strong> | Attempts:{' '}
-                          <strong>{drive.stats?.totalAttempts || 0}</strong> | Shortlisted:{' '}
-                          <strong className="text-primary">{drive.stats?.shortlistedCandidates || 0}</strong>
-                        </div>
+                        <dl className="dashboard-drive-metrics d-flex flex-wrap gap-2 small mb-0">
+                          <div>
+                            <dt>Candidates</dt>
+                            <dd>{drive.stats?.registeredCandidates || 0}</dd>
+                          </div>
+                          <div>
+                            <dt>Attempts</dt>
+                            <dd>{drive.stats?.totalAttempts || 0}</dd>
+                          </div>
+                          <div>
+                            <dt>Shortlisted</dt>
+                            <dd className="text-primary">{drive.stats?.shortlistedCandidates || 0}</dd>
+                          </div>
+                        </dl>
                       </div>
 
-                      <div className="d-flex gap-2">
-                        <Link to={`/admin/results/${drive._id}`} className="btn btn-sm btn-outline-custom">
-                          Results
+                      <div className="d-flex flex-wrap gap-2">
+                        <Link to={`/admin/results/${drive._id}`} className="btn btn-sm btn-outline-custom d-inline-flex align-items-center gap-1 px-2 py-1" aria-label={`Results for ${drive.name}`}>
+                          <ChartNoAxesColumnIncreasing size={14} aria-hidden="true" /> Results
                         </Link>
-                        <Link to={`/admin/candidates?driveId=${drive._id}`} className="btn btn-sm btn-primary-custom">
-                          Pipeline
+                        <Link to={`/admin/candidates?driveId=${drive._id}`} className="btn btn-sm btn-primary-custom d-inline-flex align-items-center gap-1 px-2 py-1" aria-label={`Pipeline for ${drive.name}`}>
+                          <Layers size={14} aria-hidden="true" /> Pipeline
                         </Link>
                       </div>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
-          </div>
+          </section>
         </div>
 
         <div className="col-lg-4">
