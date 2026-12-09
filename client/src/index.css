@@ -50,11 +50,139 @@ body {
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
 }
 
+.recruitment-drive-card {
+  display: grid;
+  align-items: center;
+  gap: 0.625rem 0.875rem;
+  padding: 0.5rem 1rem;
+}
+
+.recruitment-drive-card .btn {
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+}
+
+.recruitment-drive-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.recruitment-drive-stats > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.recruitment-drive-stats dt {
+  color: var(--slate-600);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.recruitment-drive-stats dd {
+  order: -1;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 992px) {
+  .recruitment-drive-card {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.8fr) auto;
+  }
+}
+
 .card-header-clean {
   background: transparent;
   border-bottom: 1px solid #f1f5f9;
   padding: 1.25rem 1.5rem;
   font-weight: 600;
+}
+
+.recruitment-workflow-link {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--slate-800);
+}
+
+.recruitment-workflow-link:hover,
+.recruitment-workflow-link:focus-visible {
+  background: var(--slate-50);
+  color: var(--primary-hover);
+}
+
+.recruitment-workflow-link:focus-visible,
+.question-papers-table-scroll:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
+}
+
+.recruitment-workflow-link .small {
+  line-height: 1.35;
+}
+
+.recruitment-workflow li + li {
+  border-top: 1px solid var(--slate-100);
+}
+
+.recruitment-workflow-icon {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: var(--primary-light);
+  color: var(--primary-hover);
+}
+
+.question-papers-table {
+  min-inline-size: 52rem;
+  --bs-table-hover-bg: var(--slate-50);
+}
+
+.question-papers-table > :not(caption) > * > * {
+  padding: 0.625rem 1rem;
+  border-color: var(--slate-200);
+}
+
+.question-papers-table thead th {
+  color: var(--slate-600);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.question-papers-title {
+  width: 34%;
+}
+
+.question-papers-subject {
+  width: 20%;
+}
+
+.question-papers-table tbody th,
+.question-papers-table tbody .badge {
+  overflow-wrap: anywhere;
+}
+
+.question-papers-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.question-paper-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+}
+
+.question-paper-actions .btn-outline-danger:not(:hover, :focus-visible, :active) {
+  border-color: var(--slate-200);
+  color: var(--bs-danger-text-emphasis);
 }
 
 /* Custom Buttons */
@@ -412,16 +540,7 @@ body:has(.exam-review-dialog[open]) {
   display: contents;
 }
 
-.exam-camera-panel {
-  grid-row: 1;
-  scroll-margin-block-start: calc(var(--exam-header-height, 85px) + 0.5rem);
-}
-
-.exam-camera-panel.custom-card {
-  transition: none;
-}
-
-.exam-camera-panel-collapsed {
+.exam-proctoring-video {
   /* Keep frames available to the detector while hiding the self-view. */
   position: fixed;
   inset-block-end: 0;
@@ -429,12 +548,8 @@ body:has(.exam-review-dialog[open]) {
   inline-size: 2rem;
   block-size: 1.5rem;
   overflow: hidden;
-  opacity: 0.01;
+  opacity: 0;
   pointer-events: none;
-}
-
-.exam-camera-panel-collapsed h6 {
-  display: none;
 }
 
 .exam-camera-setup {
@@ -444,16 +559,11 @@ body:has(.exam-review-dialog[open]) {
 .exam-camera-video {
   display: block;
   inline-size: 100%;
-  max-inline-size: 10rem;
   aspect-ratio: 4 / 3;
   object-fit: contain;
   border-radius: var(--bs-border-radius);
   background: var(--bs-dark);
   transform: scaleX(-1);
-}
-
-.exam-camera-setup .exam-camera-video {
-  max-inline-size: none;
 }
 
 @media (max-width: 575.98px) {
@@ -475,10 +585,6 @@ body:has(.exam-review-dialog[open]) {
     flex-direction: column;
     gap: 1rem;
     min-inline-size: 0;
-  }
-
-  .exam-camera-panel {
-    grid-row: auto;
   }
 }
 

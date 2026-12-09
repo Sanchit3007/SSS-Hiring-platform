@@ -10,10 +10,14 @@ import {
   Users,
   PlusCircle,
   ArrowRight,
-  CheckCircle,
-  Clock,
-  Sparkles,
 } from 'lucide-react';
+
+const recruitmentWorkflow = [
+  { title: 'Define subjects', detail: 'Organize assessments by topic.', to: '/admin/subjects', icon: BookOpen },
+  { title: 'Author & publish papers', detail: 'Prepare questions, marks, and time limits.', to: '/admin/question-papers', icon: FileText },
+  { title: 'Launch a recruitment drive', detail: 'Set up the exam and share the access code.', to: '/admin/drives/create', icon: Briefcase },
+  { title: 'Evaluate & shortlist', detail: 'Review scores and advance candidates.', to: '/admin/candidates', icon: Users },
+];
 
 const AdminDashboard = () => {
   const [stats, setStats] = useState({
@@ -185,44 +189,28 @@ const AdminDashboard = () => {
           </div>
         </div>
 
-        {/* Quick Workflows Column */}
         <div className="col-lg-4">
-          <div className="card custom-card p-4">
-            <h5 className="fw-bold mb-3">Recruitment Workflow Guide</h5>
-            <div className="d-flex flex-column gap-3">
-              <div className="d-flex gap-3 align-items-start">
-                <div className="step-circle completed">1</div>
-                <div>
-                  <div className="fw-semibold small">Define Subjects</div>
-                  <div className="text-muted" style={{ fontSize: '0.75rem' }}>Create categorized subjects (e.g. Full Stack, DSA)</div>
-                </div>
-              </div>
-
-              <div className="d-flex gap-3 align-items-start">
-                <div className="step-circle completed">2</div>
-                <div>
-                  <div className="fw-semibold small">Author & Publish Papers</div>
-                  <div className="text-muted" style={{ fontSize: '0.75rem' }}>Add MCQs, negative marking, and publish</div>
-                </div>
-              </div>
-
-              <div className="d-flex gap-3 align-items-start">
-                <div className="step-circle current">3</div>
-                <div>
-                  <div className="fw-semibold small">Launch Recruitment Drive</div>
-                  <div className="text-muted" style={{ fontSize: '0.75rem' }}>Generate unique drive code & share with candidates</div>
-                </div>
-              </div>
-
-              <div className="d-flex gap-3 align-items-start">
-                <div className="step-circle">4</div>
-                <div>
-                  <div className="fw-semibold small">Evaluate & Shortlist</div>
-                  <div className="text-muted" style={{ fontSize: '0.75rem' }}>Review scores, pass/fail, and advance to GD/Tech/HR rounds</div>
-                </div>
-              </div>
+          <nav className="card custom-card overflow-hidden" aria-labelledby="recruitment-workflow-heading">
+            <div className="card-header card-header-clean px-3 py-3">
+              <h3 className="h6 fw-semibold mb-0" id="recruitment-workflow-heading">Recruitment Workflow</h3>
             </div>
-          </div>
+            <ol className="recruitment-workflow list-unstyled mb-0" role="list">
+              {recruitmentWorkflow.map(({ title, detail, to, icon: Icon }) => (
+                <li key={to}>
+                  <Link to={to} className="recruitment-workflow-link text-decoration-none px-3 py-2">
+                    <span className="recruitment-workflow-icon rounded-2" aria-hidden="true">
+                      <Icon size={17} />
+                    </span>
+                    <span>
+                      <span className="d-block fw-semibold">{title}</span>
+                      <span className="d-block small text-muted">{detail}</span>
+                    </span>
+                    <ArrowRight size={15} className="text-secondary" aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </nav>
         </div>
       </div>
     </div>

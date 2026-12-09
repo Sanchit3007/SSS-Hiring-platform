@@ -4,7 +4,6 @@ import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
 import {
-  FileText,
   Plus,
   Search,
   Eye,
@@ -13,8 +12,9 @@ import {
   CheckCircle,
   Archive,
   Clock,
-  Award,
 } from 'lucide-react';
+
+const difficultyColors = { Easy: 'success', Medium: 'warning', Hard: 'danger' };
 
 const QuestionPapers = () => {
   const [papers, setPapers] = useState([]);
@@ -146,92 +146,98 @@ const QuestionPapers = () => {
             .
           </div>
         ) : (
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
+          <div className="table-responsive question-papers-table-scroll" role="region" aria-label="Question papers table" tabIndex={0}>
+            <table className="table table-hover align-middle mb-0 question-papers-table">
               <thead className="table-light">
                 <tr>
-                  <th className="px-4 py-3">Paper Title</th>
-                  <th className="py-3">Subject</th>
-                  <th className="py-3">Duration</th>
-                  <th className="py-3">Questions & Marks</th>
-                  <th className="py-3">Difficulty</th>
-                  <th className="py-3">Status</th>
-                  <th className="py-3 text-end px-4">Actions</th>
+                  <th scope="col" className="question-papers-title">Paper Title</th>
+                  <th scope="col" className="question-papers-subject">Subject</th>
+                  <th scope="col">Duration</th>
+                  <th scope="col">Questions &amp; Marks</th>
+                  <th scope="col">Difficulty</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="text-end">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {papers.map((p) => (
-                  <tr key={p._id}>
-                    <td className="px-4 py-3">
-                      <div className="fw-semibold text-dark">{p.title}</div>
-                      <div className="text-muted small">Version {p.version || 1}</div>
-                    </td>
-                    <td className="py-3">
-                      <span className="badge bg-light text-dark border">
-                        {p.subject?.name || 'Unassigned'}
-                      </span>
-                    </td>
-                    <td className="py-3 text-muted small">
-                      <div className="d-flex align-items-center gap-1">
-                        <Clock size={14} /> {p.duration} mins
-                      </div>
-                    </td>
-                    <td className="py-3">
-                      <div>
-                        <strong>{p.questionCount}</strong> Questions
-                      </div>
-                      <div className="text-muted small">Total: {p.totalMarks} marks</div>
-                    </td>
-                    <td className="py-3">
-                      <span className={`badge bg-${p.difficulty === 'Easy' ? 'success' : p.difficulty === 'Medium' ? 'warning' : 'danger'}-subtle text-${p.difficulty === 'Easy' ? 'success' : p.difficulty === 'Medium' ? 'warning' : 'danger'}`}>
-                        {p.difficulty}
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      <span className={`badge-custom badge-${p.status}`}>
-                        {p.status}
-                      </span>
-                    </td>
-                    <td className="py-3 text-end px-4">
-                      <div className="d-inline-flex gap-1">
-                        <Link
-                          to={`/admin/question-papers/preview/${p._id}`}
-                          className="btn btn-sm btn-outline-custom"
-                          title="Preview Paper with Answers"
-                        >
-                          <Eye size={15} />
-                        </Link>
-                        {p.status === 'draft' && (
-                          <>
-                            <Link
-                              to={`/admin/question-papers/edit/${p._id}`}
-                              className="btn btn-sm btn-outline-primary"
-                              title="Edit Paper"
-                            >
-                              <Edit2 size={15} />
-                            </Link>
-                            <button
-                              className="btn btn-sm btn-outline-success"
-                              title="Publish Paper"
-                              onClick={() => handlePublish(p._id)}
-                            >
-                              <CheckCircle size={15} />
-                            </button>
-                          </>
-                        )}
-                        {p.status === 'published' && (
-                          <button
-                            className="btn btn-sm btn-outline-danger"
-                            title="Archive Paper"
-                            onClick={() => handleArchive(p._id)}
+                {papers.map((p) => {
+                  const difficultyColor = difficultyColors[p.difficulty] || 'secondary';
+                  return (
+                    <tr key={p._id}>
+                      <th scope="row" className="fw-normal">
+                        <div className="fw-semibold text-dark">{p.title}</div>
+                        <div className="text-muted small">Version {p.version || 1}</div>
+                      </th>
+                      <td>
+                        <span className="badge bg-body-secondary text-body-secondary text-wrap text-start fw-medium lh-sm">
+                          {p.subject?.name || 'Unassigned'}
+                        </span>
+                      </td>
+                      <td className="small text-muted text-nowrap">
+                        <span className="d-inline-flex align-items-center gap-1">
+                          <Clock size={14} aria-hidden="true" /> {p.duration} min
+                        </span>
+                      </td>
+                      <td className="text-nowrap">
+                        <div><strong>{p.questionCount}</strong> questions</div>
+                        <div className="text-muted small">{p.totalMarks} marks</div>
+                      </td>
+                      <td>
+                        <span className={`badge bg-${difficultyColor}-subtle text-${difficultyColor}-emphasis`}>
+                          {p.difficulty}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`badge-custom badge-${p.status}`}>
+                          {p.status}
+                        </span>
+                      </td>
+                      <td className="text-end">
+                        <div className="d-inline-flex gap-1 question-paper-actions">
+                          <Link
+                            to={`/admin/question-papers/preview/${p._id}`}
+                            className="btn btn-sm btn-outline-custom"
+                            aria-label={`Preview ${p.title}`}
                           >
-                            <Archive size={15} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                            <Eye size={15} aria-hidden="true" /> Preview
+                          </Link>
+                          {p.status === 'draft' && (
+                            <>
+                              <Link
+                                to={`/admin/question-papers/edit/${p._id}`}
+                                className="btn btn-sm btn-outline-custom"
+                                title="Edit Paper"
+                                aria-label={`Edit ${p.title}`}
+                              >
+                                <Edit2 size={15} aria-hidden="true" />
+                              </Link>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-success"
+                                title="Publish Paper"
+                                aria-label={`Publish ${p.title}`}
+                                onClick={() => handlePublish(p._id)}
+                              >
+                                <CheckCircle size={15} aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
+                          {p.status === 'published' && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger"
+                              title="Archive Paper"
+                              aria-label={`Archive ${p.title}`}
+                              onClick={() => handleArchive(p._id)}
+                            >
+                              <Archive size={15} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

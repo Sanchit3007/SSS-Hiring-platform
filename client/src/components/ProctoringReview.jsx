@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Video, ScanLine } from 'lucide-react';
+import { AlertTriangle, Mic, Video, ScanLine } from 'lucide-react';
 
 const eventLabels = {
   'monitoring-started': 'Proctoring enabled',
@@ -14,6 +14,12 @@ const eventLabels = {
   'face-not-detected': 'No face detected for several samples',
   'multiple-faces': 'Multiple faces detected',
   'face-movement': 'Large change in face position',
+  'second-person-detected': 'Possible second person in view',
+  'person-detection-unavailable': 'Person detection unavailable',
+  'speech-detected': 'Possible speech detected',
+  'speech-detection-unavailable': 'Speech detection unavailable',
+  'microphone-unavailable': 'Microphone unavailable or not enabled',
+  'microphone-interrupted': 'Microphone interrupted',
 };
 
 const eventDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -55,7 +61,7 @@ function cameraInterruptionNotes(events, submittedAt) {
 }
 
 export default function ProctoringReview({ attempt }) {
-  const [view, setView] = useState('warnings');
+  const [view, setView] = useState('all');
   const warnings = attempt.proctoringWarnings || [];
   const events = new Map((attempt.proctoringEvents || []).map((event) => [event._id, event]));
   const warningNumbers = new Map(warnings.map((warning, index) => [warning._id, index + 1]));
@@ -73,7 +79,7 @@ export default function ProctoringReview({ attempt }) {
         <div className="btn-group btn-group-sm" role="group" aria-label="Proctoring events to show">
           <button type="button" className={`btn btn-outline-secondary${allEvents ? '' : ' active'}`} aria-pressed={!allEvents}
             onClick={() => setView('warnings')}>
-            Warnings
+            Warnings ({warnings.length})
           </button>
           <button type="button" className={`btn btn-outline-secondary${allEvents ? ' active' : ''}`} aria-pressed={allEvents}
             onClick={() => setView('all')}>
@@ -86,7 +92,8 @@ export default function ProctoringReview({ attempt }) {
           {entries.map((event) => {
             const warningNumber = warningNumbers.get(event._id);
             const triggeredSubmission = event._id === closingWarning;
-            const Icon = warningNumber ? AlertTriangle : event.type.startsWith('camera-') ? Video : ScanLine;
+            const isAudio = /^(microphone|speech)-/.test(event.type);
+            const Icon = warningNumber ? AlertTriangle : isAudio ? Mic : event.type.startsWith('camera-') ? Video : ScanLine;
             const timestamp = new Date(event.recordedAt);
             const fullTime = Number.isFinite(timestamp.getTime()) ? eventDate.format(timestamp) : 'Time unavailable';
             const elapsed = elapsedLabel(attempt.startTime, event.recordedAt);

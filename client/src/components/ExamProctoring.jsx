@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Video } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Video } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useExamDevices } from './ExamDeviceSetup';
 
@@ -22,15 +22,16 @@ const focusCheckMs = 250;
 const permissionPromptGrace = 300;
 
 export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers, onAutomaticSubmission) {
-  const { admittedAttemptId, camera, stream, requestCamera, requestFullscreen, cameraIsReady } = useExamDevices();
+  const { admittedAttemptId, camera, stream, requestCamera, requestFullscreen, cameraIsReady,
+    microphone, microphoneStream, microphoneContext, microphoneIsReady, requestMicrophone } = useExamDevices();
   const [enabled, setEnabled] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenUnavailable, setFullscreenUnavailable] = useState(false);
   const [detectionUnavailable, setDetectionUnavailable] = useState(false);
+  const [personDetectionUnavailable, setPersonDetectionUnavailable] = useState(false);
+  const [speechDetectionUnavailable, setSpeechDetectionUnavailable] = useState(false);
   const [deliveryFailed, setDeliveryFailed] = useState(false);
   const [warnings, setWarnings] = useState({ warningCount: 0, warningLimit: 3 });
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const previewId = useId();
   const mounted = useRef(false);
   const videoRef = useRef(null);
   const lastReported = useRef(new Map());
@@ -53,7 +54,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   const report = useCallback((type) => {
     if (!mounted.current || submitInProgress.current) return;
     const now = performance.now();
-    const cooldown = type === 'face-movement' ? 15_000 : 1000;
+    const cooldown = ['face-movement', 'second-person-detected', 'speech-detected'].includes(type) ? 15_000 : 1000;
     if (now - (lastReported.current.get(type) ?? -Infinity) < cooldown) return;
     lastReported.current.set(type, now);
 
@@ -94,7 +95,8 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   useEffect(() => {
     if (enabled || !ready || admittedAttemptId !== attemptId) return;
     const startMonitoring = () => {
-      if (!document.hidden && cameraIsReady() && document.fullscreenElement === document.documentElement) setEnabled(true);
+      if (!document.hidden && cameraIsReady() && microphoneIsReady() &&
+        document.fullscreenElement === document.documentElement) setEnabled(true);
     };
     startMonitoring();
     document.addEventListener('fullscreenchange', startMonitoring);
@@ -103,7 +105,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       document.removeEventListener('fullscreenchange', startMonitoring);
       document.removeEventListener('visibilitychange', startMonitoring);
     };
-  }, [admittedAttemptId, attemptId, camera, cameraIsReady, enabled, ready]);
+  }, [admittedAttemptId, attemptId, camera, cameraIsReady, enabled, microphone, microphoneIsReady, ready]);
 
   useEffect(() => {
     if (enabled) report('monitoring-started');
@@ -248,26 +250,125 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     };
   }, [camera, enabled, stream, report]);
 
-  return { enabled, fullscreen, fullscreenUnavailable, camera, detectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef, previewId, previewOpen, setPreviewOpen, enterFullscreen, connectCamera: () => requestExamDevice(requestCamera), waitForEvents };
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!enabled || camera !== 'active' || !stream || !video) return;
+    let canceled = false;
+    let detector;
+    let stopMonitoring;
+    const detectionEvent = (type) => {
+      if (canceled) return;
+      if (type === 'person-detection-unavailable') setPersonDetectionUnavailable(true);
+      report(type);
+    };
+    const start = async () => {
+      try {
+        const { createExamPersonDetector, monitorExamPeople } = await import('../utils/examPersonDetector');
+        if (canceled) return;
+        detector = await createExamPersonDetector();
+        if (canceled) {
+          detector.close();
+          return;
+        }
+        setPersonDetectionUnavailable(false);
+        stopMonitoring = monitorExamPeople(video, detector, detectionEvent);
+      } catch {
+        detectionEvent('person-detection-unavailable');
+      }
+    };
+    void start();
+    return () => {
+      canceled = true;
+      stopMonitoring?.();
+      detector?.close();
+    };
+  }, [camera, enabled, stream, report]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    if (microphone === 'unavailable') report('microphone-unavailable');
+    if (microphone === 'interrupted') report('microphone-interrupted');
+  }, [enabled, microphone, report]);
+
+  useEffect(() => {
+    if (!enabled || microphone !== 'active' || !microphoneStream || !microphoneContext) return;
+    let canceled = false;
+    let detector;
+    let initialized = false;
+    const dispose = () => detector?.destroy().catch(() => {});
+    const start = async () => {
+      try {
+        const { createExamSpeechDetector } = await import('../utils/examSpeechDetector');
+        if (canceled) return;
+        detector = await createExamSpeechDetector(microphoneStream, microphoneContext, () => {
+          if (!canceled && !document.hidden) report('speech-detected');
+        });
+        await detector.start();
+        initialized = true;
+        if (canceled) {
+          void dispose();
+          return;
+        }
+        if (detector.errored || !detector.listening || microphoneContext.state !== 'running') {
+          throw new Error('Microphone speech analysis could not start');
+        }
+        setSpeechDetectionUnavailable(false);
+      } catch {
+        void dispose();
+        detector = undefined;
+        if (!canceled) {
+          setSpeechDetectionUnavailable(true);
+          report('speech-detection-unavailable');
+        }
+      }
+    };
+    void start();
+    return () => {
+      canceled = true;
+      if (initialized) void dispose();
+    };
+  }, [enabled, microphone, microphoneContext, microphoneStream, report]);
+
+  return { enabled, fullscreen, fullscreenUnavailable, camera, microphone, detectionUnavailable,
+    personDetectionUnavailable, speechDetectionUnavailable, deliveryFailed, warnings, syncWarnings, videoRef,
+    enterFullscreen, connectCamera: () => requestExamDevice(requestCamera),
+    connectMicrophone: () => requestExamDevice(requestMicrophone), waitForEvents };
 }
 
 export function ExamWarnings({ warnings }) {
   const { warningCount, warningLimit, lastWarningType } = warnings;
+  if (warningCount === 0) return null;
+
+  const finalWarning = warningCount === warningLimit - 1;
+  const submitted = warningCount >= warningLimit;
+  const colors = finalWarning || submitted
+    ? 'bg-danger-subtle text-danger-emphasis border-danger'
+    : 'bg-warning-subtle text-warning-emphasis border-warning';
+
   return (
-    <div className={`small px-3 py-2 rounded mt-2 ${warningCount ? 'bg-warning-subtle text-warning-emphasis' : 'bg-light text-muted'}`} role="status" aria-atomic="true">
-      <strong>{warningCount ? `Warning ${warningCount} of ${warningLimit}` : `0 of ${warningLimit} proctoring warnings`}</strong>
-      {warningCount > 0 && warningCount < warningLimit && (
-        <div>
-          {warningMessages[lastWarningType]}{' '}
-          {warningCount === warningLimit - 1 ? 'The next warning submits your exam.' : `Warning ${warningLimit} submits your exam.`}
-        </div>
-      )}
+    <div className={`d-flex align-items-start gap-2 border-start border-4 rounded px-3 py-2 mt-2 ${colors}`}
+      role="alert" aria-atomic="true">
+      <AlertTriangle size={20} className="flex-shrink-0 mt-1" aria-hidden="true" />
+      <div>
+        <strong>Warning {warningCount} of {warningLimit}</strong>
+        {submitted ? (
+          <div>Your exam was submitted automatically.</div>
+        ) : (
+          <>
+            <div>{warningMessages[lastWarningType]}</div>
+            <div className={finalWarning ? 'fw-semibold' : undefined}>
+              {finalWarning ? 'The next warning will submit your exam automatically.' : `Warning ${warningLimit} will submit your exam automatically.`}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
 export function ExamProctoringControls({ proctoring }) {
-  const { fullscreen, fullscreenUnavailable, camera, previewId, previewOpen, setPreviewOpen, enterFullscreen, connectCamera } = proctoring;
+  const { fullscreen, fullscreenUnavailable, camera, microphone,
+    enterFullscreen, connectCamera, connectMicrophone } = proctoring;
   const reconnect = camera === 'unavailable' || camera === 'interrupted';
 
   return (
@@ -275,13 +376,12 @@ export function ExamProctoringControls({ proctoring }) {
       <span className={`small d-inline-flex align-items-center gap-1 ${reconnect ? 'text-warning-emphasis' : 'text-muted'}`} role="status">
         <Video size={16} aria-hidden="true" /> {cameraMessages[camera]}
       </span>
-      {camera === 'active' && (
-        <button type="button" className="btn btn-sm btn-outline-secondary" aria-controls={previewId} aria-expanded={previewOpen}
-          onClick={() => setPreviewOpen(!previewOpen)}>
-          {previewOpen ? 'Hide preview' : 'Preview'}
+      {reconnect && <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => connectCamera()}>Reconnect camera</button>}
+      {microphone !== 'active' && (
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={connectMicrophone} disabled={microphone === 'requesting'}>
+          {microphone === 'requesting' ? 'Connecting microphone…' : 'Reconnect microphone'}
         </button>
       )}
-      {reconnect && <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => connectCamera()}>Reconnect camera</button>}
       {!fullscreen && (
         <button type="button" className="btn btn-sm btn-outline-primary" onClick={enterFullscreen}
           title={fullscreenUnavailable ? 'Fullscreen was unavailable. Try again.' : undefined}>
@@ -293,32 +393,17 @@ export function ExamProctoringControls({ proctoring }) {
 }
 
 export function ExamProctoringNotices({ proctoring }) {
-  const { detectionUnavailable, deliveryFailed, fullscreenUnavailable, fullscreen } = proctoring;
-  if (!detectionUnavailable && !deliveryFailed && (!fullscreenUnavailable || fullscreen)) return null;
+  const { detectionUnavailable, personDetectionUnavailable, speechDetectionUnavailable, deliveryFailed, fullscreenUnavailable, fullscreen } = proctoring;
+  if (!detectionUnavailable && !personDetectionUnavailable && !speechDetectionUnavailable &&
+    !deliveryFailed && (!fullscreenUnavailable || fullscreen)) return null;
 
   return (
     <div className="text-warning-emphasis small mt-2" role="status">
       {detectionUnavailable && <div>Camera movement detection is unavailable.</div>}
+      {personDetectionUnavailable && <div>Second-person detection is unavailable.</div>}
+      {speechDetectionUnavailable && <div>Speech detection is unavailable.</div>}
       {deliveryFailed && <div>Some proctoring events could not be saved.</div>}
       {fullscreenUnavailable && !fullscreen && <div>Fullscreen was unavailable. Try entering fullscreen again.</div>}
     </div>
-  );
-}
-
-export function ExamCameraPreview({ proctoring }) {
-  const { camera, previewId, previewOpen, videoRef } = proctoring;
-  const visible = previewOpen && camera === 'active';
-  const panelRef = useRef(null);
-
-  useEffect(() => {
-    if (visible) panelRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [visible]);
-
-  return (
-    <section ref={panelRef} id={previewId} className={`exam-camera-panel ${visible ? 'card custom-card p-3' : 'exam-camera-panel-collapsed'}`}
-      aria-label="Camera preview" aria-hidden={!visible}>
-      <h6 className="small fw-semibold mb-2">Camera preview</h6>
-      <video ref={videoRef} autoPlay muted playsInline className="exam-camera-video" aria-label="Your camera preview" />
-    </section>
   );
 }

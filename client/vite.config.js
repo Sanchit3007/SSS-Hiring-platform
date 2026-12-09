@@ -18,6 +18,19 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      assetsInlineLimit: (file) => file.endsWith('vad.worklet.bundle.min.js') ? false : undefined,
+      rollupOptions: {
+        output: {
+          assetFileNames(asset) {
+            // MicVAD resolves these two files by their original names.
+            return ['silero_vad_v5.onnx', 'vad.worklet.bundle.min.js'].includes(asset.name)
+              ? 'assets/exam-audio/[name][extname]'
+              : 'assets/[name]-[hash][extname]';
+          },
+        },
+      },
+    },
     server: {
       port: 5173,
       host: true,

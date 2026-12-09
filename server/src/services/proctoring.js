@@ -11,6 +11,12 @@ const eventTypes = [
   'face-not-detected',
   'multiple-faces',
   'face-movement',
+  'second-person-detected',
+  'person-detection-unavailable',
+  'speech-detected',
+  'speech-detection-unavailable',
+  'microphone-unavailable',
+  'microphone-interrupted',
 ];
 
 const warningEventTypes = ['fullscreen-exited', 'tab-hidden', 'window-blurred'];

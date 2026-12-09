@@ -146,98 +146,93 @@ const RecruitmentDrives = () => {
           </div>
         </div>
       ) : (
-        <div className="d-flex flex-column gap-3">
+        <div className="d-flex flex-column gap-2">
           {drives.map((drive) => (
-            <div key={drive._id} className="card custom-card p-4">
-              <div className="row align-items-center g-3">
-                <div className="col-lg-5">
-                  <div className="d-flex align-items-center gap-2 mb-1">
-                    <h5 className="fw-bold text-dark mb-0">{drive.name}</h5>
-                    <span className={`badge-custom badge-${drive.status}`}>{drive.status}</span>
-                  </div>
-                  <div className="text-muted small mb-2">
-                    Role: <span className="text-dark fw-semibold">{drive.jobTitle}</span>
-                  </div>
-
-                  {/* Drive Access Code Badge */}
-                  <div className="d-flex align-items-center gap-2 mt-2">
-                    <span className="small text-muted fw-semibold">Access Code:</span>
-                    <span className="badge bg-light text-primary border font-monospace fs-6 px-3 py-1">
-                      {drive.driveCode}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline-custom p-1 px-2 d-flex align-items-center gap-1"
-                      title="Copy code to clipboard"
-                      onClick={() => handleCopyCode(drive.driveCode)}
-                    >
-                      {copiedCode === drive.driveCode ? (
-                        <>
-                          <Check size={14} className="text-success" /> <span className="small text-success">Copied!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={14} /> <span className="small">Copy</span>
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline-secondary p-1"
-                      title="Regenerate Access Code"
-                      onClick={() => setRegenerateDrive(drive)}
-                    >
-                      <RefreshCw size={13} />
-                    </button>
-                  </div>
+            <div key={drive._id} className="custom-card recruitment-drive-card">
+              <div>
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <h5 className="h6 fw-bold text-dark text-break mb-0">{drive.name}</h5>
+                  <span className={`badge-custom badge-${drive.status} py-1`}>{drive.status}</span>
+                </div>
+                <div className="text-muted small text-break">
+                  Role: <span className="text-dark fw-semibold">{drive.jobTitle}</span>
                 </div>
 
-                {/* Candidate Statistics */}
-                <div className="col-lg-4">
-                  <div className="d-flex flex-wrap gap-2 text-center">
-                    <div className="p-2 bg-light rounded-3 flex-fill">
-                      <div className="fs-5 fw-bold text-dark">{drive.stats?.registeredCandidates || 0}</div>
-                      <div className="text-muted" style={{ fontSize: '0.72rem' }}>Registered</div>
-                    </div>
-                    <div className="p-2 bg-light rounded-3 flex-fill">
-                      <div className="fs-5 fw-bold text-dark">{drive.stats?.totalAttempts || 0}</div>
-                      <div className="text-muted" style={{ fontSize: '0.72rem' }}>Attempts</div>
-                    </div>
-                    <div className="p-2 bg-light rounded-3 flex-fill">
-                      <div className="fs-5 fw-bold text-success">{drive.stats?.qualifiedCandidates || 0}</div>
-                      <div className="text-muted" style={{ fontSize: '0.72rem' }}>Passed</div>
-                    </div>
-                    <div className="p-2 bg-light rounded-3 flex-fill">
-                      <div className="fs-5 fw-bold text-primary">{drive.stats?.shortlistedCandidates || 0}</div>
-                      <div className="text-muted" style={{ fontSize: '0.72rem' }}>Shortlisted</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="col-lg-3 text-lg-end">
-                  <div className="d-flex flex-wrap justify-content-lg-end gap-2">
-                    <Link
-                      to={`/admin/drives/${drive._id}/details`}
-                      className="btn btn-sm btn-outline-custom d-flex align-items-center gap-1"
-                    >
-                      <Users size={14} /> Candidates
-                    </Link>
-                    <Link
-                      to={`/admin/results/${drive._id}`}
-                      className="btn btn-sm btn-outline-custom d-flex align-items-center gap-1"
-                    >
-                      <FileCheck2 size={14} /> Exam Results
-                    </Link>
-                    <Link
-                      to={`/admin/candidates?driveId=${drive._id}`}
-                      className="btn btn-sm btn-primary-custom d-flex align-items-center gap-1"
-                    >
-                      <Layers size={14} /> Pipeline
-                    </Link>
-                  </div>
+                {/* Drive Access Code Badge */}
+                <div className="d-flex flex-wrap align-items-center gap-1 mt-1">
+                  <span className="small text-muted fw-semibold">Access Code:</span>
+                  <span className="badge bg-light text-primary border font-monospace text-wrap text-break px-2 py-1">
+                    {drive.driveCode}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-custom p-1 px-2 d-flex align-items-center gap-1"
+                    title="Copy code to clipboard"
+                    onClick={() => handleCopyCode(drive.driveCode)}
+                  >
+                    {copiedCode === drive.driveCode ? (
+                      <>
+                        <Check size={14} className="text-success" /> <span className="small text-success">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={14} /> <span className="small">Copy</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary p-1 d-inline-flex align-items-center"
+                    aria-label="Regenerate access code"
+                    title="Regenerate Access Code"
+                    onClick={() => setRegenerateDrive(drive)}
+                  >
+                    <RefreshCw size={13} />
+                  </button>
                 </div>
               </div>
+
+              {/* Candidate Statistics */}
+              <dl className="recruitment-drive-stats mb-0 text-center">
+                <div className="bg-light rounded-2 px-1 py-1">
+                  <dt>Registered</dt>
+                  <dd>{drive.stats?.registeredCandidates || 0}</dd>
+                </div>
+                <div className="bg-light rounded-2 px-1 py-1">
+                  <dt>Attempts</dt>
+                  <dd>{drive.stats?.totalAttempts || 0}</dd>
+                </div>
+                <div className="bg-light rounded-2 px-1 py-1">
+                  <dt>Passed</dt>
+                  <dd className="text-success">{drive.stats?.qualifiedCandidates || 0}</dd>
+                </div>
+                <div className="bg-light rounded-2 px-1 py-1">
+                  <dt>Shortlisted</dt>
+                  <dd className="text-primary">{drive.stats?.shortlistedCandidates || 0}</dd>
+                </div>
+              </dl>
+
+              {/* Action Buttons */}
+              <div className="d-flex flex-wrap justify-content-lg-end gap-1">
+                <Link
+                  to={`/admin/drives/${drive._id}/details`}
+                  className="btn btn-sm btn-outline-custom d-flex align-items-center gap-1"
+                >
+                  <Users size={14} /> Candidates
+                </Link>
+                <Link
+                  to={`/admin/results/${drive._id}`}
+                  className="btn btn-sm btn-outline-custom d-flex align-items-center gap-1"
+                >
+                  <FileCheck2 size={14} /> Exam Results
+                </Link>
+                <Link
+                  to={`/admin/candidates?driveId=${drive._id}`}
+                  className="btn btn-sm btn-primary-custom d-flex align-items-center gap-1 px-2 py-1"
+                >
+                  <Layers size={14} /> Pipeline
+                </Link>
+                </div>
             </div>
           ))}
         </div>

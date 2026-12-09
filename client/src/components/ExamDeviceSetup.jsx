@@ -4,16 +4,28 @@ import ExamCameraCheck from './ExamCameraCheck';
 
 const ExamDevices = createContext(null);
 export const useExamDevices = () => useContext(ExamDevices);
-export const cameraSetupMessage = 'Camera access is required. Allow camera access in your browser, then click Start Examination to try again.';
+export const mediaSetupMessage = 'Camera and microphone access are required. Check both devices and their browser permissions, then try again.';
+
+const cameraConstraints = (deviceId) => ({
+  width: { ideal: 640 },
+  height: { ideal: 480 },
+  ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
+});
 
 export function ExamDeviceProvider() {
   const [admittedAttemptId, admitAttempt] = useState(null);
   const [camera, setCamera] = useState('idle');
   const [stream, setStream] = useState(null);
+  const [microphone, setMicrophone] = useState('idle');
+  const [microphoneStream, setMicrophoneStream] = useState(null);
+  const [microphoneContext, setMicrophoneContext] = useState(null);
   const [cameraOptions, setCameraOptions] = useState([]);
   const [selectedCamera, setSelectedCamera] = useState('');
   const [cameraSwitchFailed, setCameraSwitchFailed] = useState(false);
   const streamRef = useRef(null);
+  const microphoneRef = useRef(null);
+  const microphoneContextRef = useRef(null);
+  const microphoneRequest = useRef(null);
   const preferredCamera = useRef('');
   const cameraRequest = useRef(null);
   const ownsFullscreen = useRef(false);
@@ -29,9 +41,14 @@ export function ExamDeviceProvider() {
 
   const releaseDevices = useCallback(() => {
     cameraRequest.current = null;
+    microphoneRequest.current = null;
     fullscreenGeneration.current++;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    microphoneRef.current?.getTracks().forEach((track) => track.stop());
+    microphoneRef.current = null;
+    void microphoneContextRef.current?.close().catch(() => {});
+    microphoneContextRef.current = null;
     void exitFullscreen();
   }, [exitFullscreen]);
 
@@ -41,6 +58,9 @@ export function ExamDeviceProvider() {
     releaseDevices();
     admitAttempt(null);
     setStream(null);
+    setMicrophoneStream(null);
+    setMicrophoneContext(null);
+    setMicrophone('idle');
     setCamera('idle');
     setCameraOptions([]);
     setSelectedCamera('');
@@ -52,6 +72,92 @@ export function ExamDeviceProvider() {
     const track = streamRef.current?.getVideoTracks()[0];
     return track?.readyState === 'live' && !track.muted;
   }, []);
+
+  const microphoneIsReady = useCallback(() => {
+    const track = microphoneRef.current?.getAudioTracks()[0];
+    return track?.readyState === 'live' && !track.muted;
+  }, []);
+
+  const adoptCamera = useCallback((media, deviceId) => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = media;
+    preferredCamera.current = media.getVideoTracks()[0]?.getSettings().deviceId || deviceId || '';
+    setSelectedCamera(preferredCamera.current);
+    setStream(media);
+    setCamera('active');
+  }, []);
+
+  const requestAudio = useCallback(async (withCamera) => {
+    if (microphoneRequest.current || (withCamera && cameraRequest.current)) return false;
+    if (withCamera && cameraIsReady() && microphoneIsReady()) return true;
+    const request = Symbol('media');
+    microphoneRequest.current = request;
+    setMicrophone('requesting');
+    if (withCamera) {
+      cameraRequest.current = request;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      setStream(null);
+      setCamera('requesting');
+      setCameraSwitchFailed(false);
+    }
+
+    let audioContext;
+    let media;
+    try {
+      audioContext = new AudioContext();
+      void audioContext.resume().catch(() => {});
+      media = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        video: withCamera ? cameraConstraints() : false,
+      });
+      if (microphoneRequest.current !== request) return false;
+      const [audio] = media.getAudioTracks();
+      const [video] = media.getVideoTracks();
+      if (audio?.readyState !== 'live' || (withCamera && video?.readyState !== 'live')) {
+        throw new Error('Required exam device unavailable');
+      }
+      // Keep track ownership separate so switching cameras leaves the microphone running.
+      const audioStream = withCamera ? new MediaStream([audio]) : media;
+      const videoStream = withCamera ? new MediaStream([video]) : null;
+      microphoneRef.current?.getTracks().forEach((track) => track.stop());
+      void microphoneContextRef.current?.close().catch(() => {});
+      microphoneRef.current = audioStream;
+      microphoneContextRef.current = audioContext;
+      setMicrophoneStream(audioStream);
+      setMicrophoneContext(audioContext);
+      setMicrophone('active');
+      if (videoStream) adoptCamera(videoStream);
+      return true;
+    } catch {
+      if (microphoneRequest.current === request) setMicrophone('unavailable');
+      if (withCamera && cameraRequest.current === request) setCamera('unavailable');
+      return false;
+    } finally {
+      if (microphoneRequest.current === request) microphoneRequest.current = null;
+      if (cameraRequest.current === request) cameraRequest.current = null;
+      if (audioContext && microphoneContextRef.current !== audioContext) {
+        media?.getTracks().forEach((track) => track.stop());
+        void audioContext.close().catch(() => {});
+      }
+    }
+  }, [adoptCamera, cameraIsReady, microphoneIsReady]);
+
+  useEffect(() => {
+    const track = microphoneStream?.getAudioTracks()[0];
+    if (!track) return;
+    const interrupted = () => setMicrophone('interrupted');
+    const resumed = () => setMicrophone('active');
+    track.addEventListener('ended', interrupted);
+    track.addEventListener('mute', interrupted);
+    track.addEventListener('unmute', resumed);
+    if (track.readyState === 'ended' || track.muted) interrupted();
+    return () => {
+      track.removeEventListener('ended', interrupted);
+      track.removeEventListener('mute', interrupted);
+      track.removeEventListener('unmute', resumed);
+    };
+  }, [microphoneStream]);
 
   const requestCamera = useCallback(async (deviceId) => {
     const existing = streamRef.current;
@@ -72,10 +178,7 @@ export function ExamDeviceProvider() {
     }
 
     const openCamera = (id) => navigator.mediaDevices.getUserMedia({
-      video: {
-        width: { ideal: 640 }, height: { ideal: 480 },
-        ...(id ? { deviceId: { exact: id } } : { facingMode: 'user' }),
-      },
+      video: cameraConstraints(id),
       audio: false,
     });
 
@@ -91,12 +194,7 @@ export function ExamDeviceProvider() {
         media.getTracks().forEach((track) => track.stop());
         return false;
       }
-      if (cameraReady) existing.getTracks().forEach((track) => track.stop());
-      streamRef.current = media;
-      preferredCamera.current = media.getVideoTracks()[0]?.getSettings().deviceId || deviceId || '';
-      setSelectedCamera(preferredCamera.current);
-      setStream(media);
-      setCamera('active');
+      adoptCamera(media, deviceId);
       return true;
     } catch {
       if (cameraRequest.current === request) {
@@ -107,7 +205,7 @@ export function ExamDeviceProvider() {
     } finally {
       if (cameraRequest.current === request) cameraRequest.current = null;
     }
-  }, [cameraIsReady]);
+  }, [adoptCamera, cameraIsReady]);
 
   useEffect(() => {
     const devices = navigator.mediaDevices;
@@ -176,20 +274,25 @@ export function ExamDeviceProvider() {
   }, []);
 
   return (
-    <ExamDevices.Provider value={{ admittedAttemptId, admitAttempt, camera, stream, cameraOptions, selectedCamera, cameraSwitchFailed, cameraIsReady, requestCamera, requestFullscreen, exitFullscreen, reset }}>
+    <ExamDevices.Provider value={{ admittedAttemptId, admitAttempt, camera, stream, cameraOptions, selectedCamera, cameraSwitchFailed,
+      cameraIsReady, requestCamera, microphone, microphoneStream, microphoneContext, microphoneIsReady,
+      requestMicrophone: () => requestAudio(false), requestDevices: () => requestAudio(true), requestFullscreen, exitFullscreen, reset }}>
       <Outlet />
     </ExamDevices.Provider>
   );
 }
 
-export default function ExamDeviceSetup({ onReady, onCameraDenied, resume = false, starting = false }) {
-  const { camera, stream, cameraOptions, selectedCamera, cameraSwitchFailed, cameraIsReady, requestCamera, requestFullscreen, exitFullscreen } = useExamDevices();
+export default function ExamDeviceSetup({ onReady, onDeviceDenied, resume = false, starting = false }) {
+  const { camera, stream, cameraOptions, selectedCamera, cameraSwitchFailed, cameraIsReady, requestCamera,
+    microphone, microphoneIsReady, requestDevices, requestFullscreen, exitFullscreen } = useExamDevices();
   const [requestingFullscreen, setRequestingFullscreen] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(false);
   const cameraPanelRef = useRef(null);
   const cameraSelectId = useId();
   const switchingCamera = camera === 'switching';
+  const requestingDevices = camera === 'requesting' || microphone === 'requesting';
+  const devicesConnected = (camera === 'active' || switchingCamera) && microphone === 'active';
 
   useEffect(() => {
     mounted.current = true;
@@ -200,15 +303,15 @@ export default function ExamDeviceSetup({ onReady, onCameraDenied, resume = fals
     if (camera === 'active') cameraPanelRef.current?.scrollIntoView({ block: 'nearest' });
   }, [camera]);
 
-  const allowCamera = async () => {
+  const allowDevices = async () => {
     setError('');
-    if (!await requestCamera() && mounted.current) onCameraDenied();
+    if (!await requestDevices() && mounted.current) onDeviceDenied();
   };
 
   const openExam = async () => {
     setError('');
-    if (!cameraIsReady()) {
-      onCameraDenied();
+    if (!cameraIsReady() || !microphoneIsReady()) {
+      onDeviceDenied();
       return;
     }
     setRequestingFullscreen(true);
@@ -220,9 +323,9 @@ export default function ExamDeviceSetup({ onReady, onCameraDenied, resume = fals
     setRequestingFullscreen(false);
     if (!entered) {
       setError('Fullscreen could not open. Use a browser that supports fullscreen and try again.');
-    } else if (!cameraIsReady()) {
+    } else if (!cameraIsReady() || !microphoneIsReady()) {
       void exitFullscreen();
-      onCameraDenied();
+      onDeviceDenied();
     } else {
       onReady();
     }
@@ -231,7 +334,7 @@ export default function ExamDeviceSetup({ onReady, onCameraDenied, resume = fals
   return (
     <div>
       {error && <p className="alert alert-warning small" role="alert">{error}</p>}
-      {(camera === 'active' || switchingCamera) ? (
+      {devicesConnected ? (
         <>
           <div ref={cameraPanelRef} className="exam-camera-setup mb-3">
             {cameraOptions.length > 1 && (
@@ -248,16 +351,19 @@ export default function ExamDeviceSetup({ onReady, onCameraDenied, resume = fals
             {switchingCamera && <p className="small text-muted mb-0 mt-2" role="status">Switching camera…</p>}
             {cameraSwitchFailed && <p className="small text-warning-emphasis mb-0 mt-2" role="status">Could not switch cameras. Your current camera is still available.</p>}
           </div>
-          <button type="button" className="btn btn-primary-custom" onClick={openExam} disabled={switchingCamera || requestingFullscreen || starting}>
+          <p className="small text-success mb-3" role="status">Microphone connected</p>
+          <button type="button" className="btn btn-primary-custom" onClick={openExam}
+            disabled={switchingCamera || requestingFullscreen || starting}>
             {starting ? 'Opening examination…' : resume ? 'Enter fullscreen and resume' : 'Enter fullscreen and start'}
           </button>
         </>
       ) : (
         <>
-          <button type="button" className="btn btn-primary-custom" onClick={allowCamera} disabled={camera === 'requesting' || starting}>
+          <button type="button" className="btn btn-primary-custom" onClick={allowDevices}
+            disabled={requestingDevices || switchingCamera || requestingFullscreen || starting}>
             {resume ? 'Resume Examination' : 'Start Examination'}
           </button>
-          {camera === 'requesting' && <p className="small mt-2 mb-0" role="status">Allow camera access in the browser prompt to continue.</p>}
+          {requestingDevices && <p className="small mt-2 mb-0" role="status">Allow camera and microphone access in your browser to continue.</p>}
         </>
       )}
     </div>

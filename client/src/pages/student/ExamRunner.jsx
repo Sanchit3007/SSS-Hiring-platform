@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
-import { ExamCameraPreview, ExamProctoringControls, ExamProctoringNotices, ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
+import { ExamProctoringControls, ExamProctoringNotices, ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
 import ExamDeviceSetup, { useExamDevices } from '../../components/ExamDeviceSetup';
 import {
   Clock,
@@ -219,7 +219,7 @@ const ActiveExam = ({ attemptId }) => {
   const returnToStart = () => {
     reset();
     const startPage = driveId ? `/student/exam-instructions/${driveId}` : '/student/my-drives';
-    navigate(startPage, { replace: true, state: { cameraDenied: true } });
+    navigate(startPage, { replace: true, state: { devicesDenied: true } });
   };
 
   return (
@@ -276,8 +276,8 @@ const ActiveExam = ({ attemptId }) => {
             {deadline && !proctoring.enabled && (
               <div className="card custom-card p-3">
                 <h6 className="fw-bold">Set up exam proctoring</h6>
-                <p className="small text-muted mb-2">Allow camera access, then enter fullscreen to open your questions.</p>
-                <ExamDeviceSetup onReady={() => admitAttempt(attemptId)} onCameraDenied={returnToStart} resume />
+                <p className="small text-muted mb-2">Allow camera and microphone access, then enter fullscreen to open your questions.</p>
+                <ExamDeviceSetup onReady={() => admitAttempt(attemptId)} onDeviceDenied={returnToStart} resume />
               </div>
             )}
 
@@ -421,7 +421,7 @@ const ActiveExam = ({ attemptId }) => {
           </div>
 
           {/* Question Palette Sidebar */}
-          {proctoring.enabled && <aside className="exam-sidebar" aria-label="Exam navigation and camera">
+          {proctoring.enabled && <aside className="exam-sidebar" aria-label="Exam navigation">
             <div className="card custom-card p-4">
               <h6 className="fw-bold mb-3">Question Navigation Palette</h6>
 
@@ -523,10 +523,13 @@ const ActiveExam = ({ attemptId }) => {
                 <Send size={16} /> Finish Examination
               </button>
             </div>
-            <ExamCameraPreview proctoring={proctoring} />
           </aside>}
         </div>
       </div>
+
+      {proctoring.enabled && (
+        <video ref={proctoring.videoRef} autoPlay muted playsInline className="exam-proctoring-video" aria-hidden="true" />
+      )}
 
       {/* Submit Confirmation Modal */}
       {showSubmitModal && (

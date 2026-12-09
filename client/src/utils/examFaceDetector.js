@@ -5,12 +5,16 @@ import scalarLoader from '../../node_modules/@mediapipe/tasks-vision/wasm/vision
 import scalarBinary from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.wasm?url';
 import modelAssetPath from './blaze_face_short_range.tflite?url';
 
-export async function createExamFaceDetector() {
+export async function getExamVisionFiles() {
   const simd = await FilesetResolver.isSimdSupported();
-  return FaceDetector.createFromOptions({
+  return {
     wasmLoaderPath: simd ? simdLoader : scalarLoader,
     wasmBinaryPath: simd ? simdBinary : scalarBinary,
-  }, {
+  };
+}
+
+export async function createExamFaceDetector() {
+  return FaceDetector.createFromOptions(await getExamVisionFiles(), {
     baseOptions: { modelAssetPath },
     runningMode: 'VIDEO',
     minDetectionConfidence: 0.6,

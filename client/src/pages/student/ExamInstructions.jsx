@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import axiosClient from '../../api/axiosClient';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
-import ExamDeviceSetup, { cameraSetupMessage, useExamDevices } from '../../components/ExamDeviceSetup';
+import ExamDeviceSetup, { mediaSetupMessage, useExamDevices } from '../../components/ExamDeviceSetup';
 import {
   FileCheck2,
   Clock,
@@ -23,7 +23,7 @@ const ExamInstructions = () => {
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
-  const [cameraDenied, setCameraDenied] = useState(Boolean(location.state?.cameraDenied));
+  const [devicesDenied, setDevicesDenied] = useState(Boolean(location.state?.devicesDenied));
 
   useEffect(() => {
     reset();
@@ -62,9 +62,9 @@ const ExamInstructions = () => {
     }
   };
 
-  const handleCameraDenied = () => {
+  const handleDeviceDenied = () => {
     reset();
-    setCameraDenied(true);
+    setDevicesDenied(true);
   };
 
   if (loading) return <LoadingSpinner text="Loading examination parameters..." />;
@@ -126,7 +126,7 @@ const ExamInstructions = () => {
               <div className="d-flex align-items-start gap-2">
                 <CheckCircle2 size={18} className="text-success flex-shrink-0 mt-1" />
                 <div>
-                  <strong>Timer Synchronization:</strong> For a new attempt, the timer begins after you allow camera access and enter fullscreen. An active attempt keeps its original deadline.
+                  <strong>Timer Synchronization:</strong> For a new attempt, the timer begins after you allow camera and microphone access and enter fullscreen. An active attempt keeps its original deadline.
                 </div>
               </div>
 
@@ -147,8 +147,15 @@ const ExamInstructions = () => {
               <div className="d-flex align-items-start gap-2">
                 <CheckCircle2 size={18} className="text-success flex-shrink-0 mt-1" />
                 <div>
-                  <strong>Exam proctoring.</strong> Use a browser with fullscreen and allow camera access. Camera frames stay on this device. Reviewers receive timestamped fullscreen, tab, camera, and face detection events.
-                  Leaving fullscreen, hiding the exam tab, or switching away from the exam window can earn a warning. Your exam is automatically submitted on the third warning. Camera and face detection events go to reviewers.
+                  <strong>Quiet exam environment.</strong> Take the exam alone in a quiet room. Turn off TVs and other sources of conversation, and keep your face visible in the camera frame.
+                </div>
+              </div>
+
+              <div className="d-flex align-items-start gap-2">
+                <CheckCircle2 size={18} className="text-success flex-shrink-0 mt-1" />
+                <div>
+                  <strong>Exam proctoring.</strong> Use a browser with fullscreen and allow camera and microphone access. The browser checks for people in view and possible speech. Video and audio stay on your device. Reviewers receive timestamped events.
+                  Leaving fullscreen, hiding the exam tab, or switching away from the exam window can earn a warning. Your exam is automatically submitted on the third warning.
                 </div>
               </div>
 
@@ -172,8 +179,8 @@ const ExamInstructions = () => {
             <div className="pt-3 border-top">
               {data?.canAttempt ? (
                 <>
-                  {cameraDenied && camera === 'idle' && <p className="alert alert-warning small" role="alert">{cameraSetupMessage}</p>}
-                  <ExamDeviceSetup onReady={handleStartExam} onCameraDenied={handleCameraDenied} resume={data.hasActiveAttempt} starting={starting} />
+                  {devicesDenied && camera === 'idle' && <p className="alert alert-warning small" role="alert">{mediaSetupMessage}</p>}
+                  <ExamDeviceSetup onReady={handleStartExam} onDeviceDenied={handleDeviceDenied} resume={data.hasActiveAttempt} starting={starting} />
                 </>
               ) : (
                 <div className="alert alert-info small mb-0">
