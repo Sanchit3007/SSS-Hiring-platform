@@ -18,8 +18,12 @@ const warningMessages = {
 };
 
 const focusEventSettleMs = 120;
-const focusCheckMs = 250;
+const focusCheckMs = 100;
+const visibleFocusCheckMs = 32;
 const permissionPromptGrace = 300;
+const speechFrameTimeoutMs = 5000;
+const proctoringRequestTimeoutMs = 5000;
+const proctoringRetryDelayMs = 500;
 
 export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers, onAutomaticSubmission) {
   const { admittedAttemptId, camera, stream, requestCamera, requestFullscreen, cameraIsReady,
@@ -36,11 +40,13 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   const videoRef = useRef(null);
   const lastReported = useRef(new Map());
   const pendingEvents = useRef(new Set());
+  const supportsSpeechMonitoringStatus = useRef(false);
   const activeDeviceRequests = useRef(0);
   const suppressWarningsUntil = useRef(0);
 
   const syncWarnings = useCallback((serverWarnings) => {
     if (!serverWarnings) return;
+    if (serverWarnings.supportsSpeechMonitoringStatus) supportsSpeechMonitoringStatus.current = true;
     setWarnings((current) => serverWarnings.warningCount >= current.warningCount ? serverWarnings : current);
   }, []);
 
@@ -53,22 +59,29 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
 
   const report = useCallback((type) => {
     if (!mounted.current || submitInProgress.current) return;
+    if (type === 'speech-monitoring-started' && !supportsSpeechMonitoringStatus.current) return;
     const now = performance.now();
     const cooldown = ['face-movement', 'second-person-detected', 'speech-detected'].includes(type) ? 15_000 : 1000;
     if (now - (lastReported.current.get(type) ?? -Infinity) < cooldown) return;
     lastReported.current.set(type, now);
 
     const event = { id: crypto.randomUUID(), type, ...(warningMessages[type] && { answers: getAnswers() }) };
-    const send = () => axiosClient.post(`/exams/attempt/${attemptId}/proctoring-events`, event, { timeout: 2000 });
-    const pending = send().catch((error) => {
-      if (!error.response || error.response.status === 409 || error.response.status >= 500) return send();
-      throw error;
+    const send = () => axiosClient.post(`/exams/attempt/${attemptId}/proctoring-events`, event, { timeout: proctoringRequestTimeoutMs });
+    const pending = send().catch(async (error) => {
+      const status = error.response?.status;
+      if (status && status !== 408 && status !== 409 && status !== 429 && status < 500) throw error;
+      await new Promise((resolve) => setTimeout(resolve, proctoringRetryDelayMs));
+      return send();
     }).then(({ data }) => {
       if (!mounted.current) return;
       syncWarnings(data?.proctoring);
       if (data?.submissionReason === 'proctoring-warning-limit') onAutomaticSubmission();
     }).catch((error) => {
-      if (mounted.current && error.response?.status !== 404) setDeliveryFailed(true);
+      const status = error.response?.status;
+      if (mounted.current && status !== 404) {
+        console.warn('Proctoring event delivery failed', { type, status, code: error.code });
+        setDeliveryFailed(true);
+      }
     }).finally(() => pendingEvents.current.delete(pending));
     pendingEvents.current.add(pending);
   }, [attemptId, getAnswers, onAutomaticSubmission, submitInProgress, syncWarnings]);
@@ -96,7 +109,10 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     if (enabled || !ready || admittedAttemptId !== attemptId) return;
     const startMonitoring = () => {
       if (!document.hidden && cameraIsReady() && microphoneIsReady() &&
-        document.fullscreenElement === document.documentElement) setEnabled(true);
+        document.fullscreenElement === document.documentElement) {
+        setFullscreen(true);
+        setEnabled(true);
+      }
     };
     startMonitoring();
     document.addEventListener('fullscreenchange', startMonitoring);
@@ -120,10 +136,12 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
 
   useEffect(() => {
     if (!enabled) return;
-    let wasFullscreen = Boolean(document.fullscreenElement);
+    let wasFullscreen = document.fullscreenElement === document.documentElement;
     let lastFocus = !document.hidden && document.hasFocus();
     let awayReported = false;
     let blurTimer;
+    let focusFrame;
+    let lastFocusCheck = 0;
     setFullscreen(wasFullscreen);
 
     const suppressWarning = () => activeDeviceRequests.current > 0 || performance.now() < suppressWarningsUntil.current;
@@ -155,7 +173,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       blurTimer = setTimeout(reportPendingBlur, focusEventSettleMs);
     };
     const onFullscreenChange = () => {
-      const nextFullscreen = Boolean(document.fullscreenElement);
+      const nextFullscreen = document.fullscreenElement === document.documentElement;
       if (wasFullscreen && !nextFullscreen && !suppressWarning()) {
         if (document.hidden || !document.hasFocus()) reportAway(document.hidden ? 'tab-hidden' : 'fullscreen-exited');
         else report('fullscreen-exited');
@@ -174,6 +192,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       }
     };
     const checkFocus = () => {
+      lastFocusCheck = performance.now();
       const focused = !document.hidden && document.hasFocus();
       if (suppressWarning()) {
         clearBlur();
@@ -181,17 +200,24 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
         if (!focused) awayReported = true;
       } else if (document.hidden) {
         onVisibilityChange();
-      } else if (blurTimer === undefined && focused !== lastFocus) {
+      } else if (focused !== lastFocus) {
         if (focused) resume();
         else onWindowBlur();
       }
+    };
+    const checkVisibleFocus = () => {
+      // Short desktop switches can change focus without firing a window event.
+      if (!document.hidden && performance.now() - lastFocusCheck >= visibleFocusCheckMs) checkFocus();
+      focusFrame = requestAnimationFrame(checkVisibleFocus);
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', resume);
     const focusTimer = setInterval(checkFocus, focusCheckMs);
+    focusFrame = requestAnimationFrame(checkVisibleFocus);
     return () => {
+      cancelAnimationFrame(focusFrame);
       clearInterval(focusTimer);
       clearBlur();
       document.removeEventListener('fullscreenchange', onFullscreenChange);
@@ -295,13 +321,31 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     let canceled = false;
     let detector;
     let initialized = false;
+    let watchdog;
+    let lastFrameAt;
+    let receivingFrames = false;
     const dispose = () => detector?.destroy().catch(() => {});
+    const unavailable = () => {
+      receivingFrames = false;
+      setSpeechDetectionUnavailable(true);
+      report('speech-detection-unavailable');
+    };
     const start = async () => {
       try {
         const { createExamSpeechDetector } = await import('../utils/examSpeechDetector');
         if (canceled) return;
-        detector = await createExamSpeechDetector(microphoneStream, microphoneContext, () => {
-          if (!canceled && !document.hidden) report('speech-detected');
+        detector = await createExamSpeechDetector(microphoneStream, microphoneContext, {
+          onFrame() {
+            if (canceled) return;
+            lastFrameAt = performance.now();
+            if (receivingFrames) return;
+            receivingFrames = true;
+            setSpeechDetectionUnavailable(false);
+            report('speech-monitoring-started');
+          },
+          onSpeech() {
+            if (!canceled && !document.hidden) report('speech-detected');
+          },
         });
         await detector.start();
         initialized = true;
@@ -309,22 +353,25 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
           void dispose();
           return;
         }
-        if (detector.errored || !detector.listening || microphoneContext.state !== 'running') {
+        if (detector.errored || !detector.listening) {
           throw new Error('Microphone speech analysis could not start');
         }
-        setSpeechDetectionUnavailable(false);
+        lastFrameAt ??= performance.now();
+        watchdog = setInterval(() => {
+          if (document.hidden || lastFrameAt === null || performance.now() - lastFrameAt < speechFrameTimeoutMs) return;
+          unavailable();
+          lastFrameAt = null;
+        }, speechFrameTimeoutMs);
       } catch {
         void dispose();
         detector = undefined;
-        if (!canceled) {
-          setSpeechDetectionUnavailable(true);
-          report('speech-detection-unavailable');
-        }
+        if (!canceled) unavailable();
       }
     };
     void start();
     return () => {
       canceled = true;
+      clearInterval(watchdog);
       if (initialized) void dispose();
     };
   }, [enabled, microphone, microphoneContext, microphoneStream, report]);
@@ -383,7 +430,7 @@ export function ExamProctoringControls({ proctoring }) {
         </button>
       )}
       {!fullscreen && (
-        <button type="button" className="btn btn-sm btn-outline-primary" onClick={enterFullscreen}
+        <button type="button" className="btn btn-sm btn-outline-primary" onClick={enterFullscreen} autoFocus
           title={fullscreenUnavailable ? 'Fullscreen was unavailable. Try again.' : undefined}>
           Enter fullscreen
         </button>

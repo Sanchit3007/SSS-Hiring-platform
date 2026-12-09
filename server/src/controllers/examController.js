@@ -546,7 +546,7 @@ const getActiveAttempt = async (req, res, next) => {
       totalMarks: attempt.paperSnapshot.totalMarks,
       papers: attempt.paperSnapshot.papers || [],
       savedAnswers: attempt.answers,
-      proctoring: proctoringSummary(attempt),
+      proctoring: { ...proctoringSummary(attempt), supportsSpeechMonitoringStatus: true },
     });
   } catch (err) {
     next(err);

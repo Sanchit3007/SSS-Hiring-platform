@@ -4,7 +4,7 @@ import workletUrl from '../../node_modules/@ricky0123/vad-web/dist/vad.worklet.b
 import runtimeUrl from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs?url';
 import wasmUrl from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm?url';
 
-export async function createExamSpeechDetector(stream, audioContext, onSpeech) {
+export async function createExamSpeechDetector(stream, audioContext, { onFrame, onSpeech }) {
   const assetRoot = new URL('.', new URL(workletUrl, window.location.href));
   if (new URL('silero_vad_v5.onnx', assetRoot).href !== new URL(modelUrl, window.location.href).href) {
     throw new Error('Speech detector assets must share a directory');
@@ -25,11 +25,12 @@ export async function createExamSpeechDetector(stream, audioContext, onSpeech) {
         wasm: new URL(wasmUrl, window.location.href).href,
       };
     },
-    positiveSpeechThreshold: 0.65,
+    positiveSpeechThreshold: 0.6,
     negativeSpeechThreshold: 0.4,
-    minSpeechMs: 1500,
+    minSpeechMs: 750,
     redemptionMs: 900,
     preSpeechPadMs: 0,
+    onFrameProcessed: onFrame,
     onSpeechRealStart: onSpeech,
   });
 }

@@ -17,6 +17,7 @@ const eventLabels = {
   'second-person-detected': 'Possible second person in view',
   'person-detection-unavailable': 'Person detection unavailable',
   'speech-detected': 'Possible speech detected',
+  'speech-monitoring-started': 'Speech detection active',
   'speech-detection-unavailable': 'Speech detection unavailable',
   'microphone-unavailable': 'Microphone unavailable or not enabled',
   'microphone-interrupted': 'Microphone interrupted',

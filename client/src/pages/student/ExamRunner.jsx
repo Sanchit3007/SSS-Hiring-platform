@@ -59,10 +59,15 @@ const ActiveExam = ({ attemptId }) => {
   const [deadline, setDeadline] = useState(null);
   const [driveId, setDriveId] = useState(null);
   const proctoring = useExamProctoring(attemptId, Boolean(deadline) && !loading, submitInProgress, getProctoringAnswers, handleProctoringSubmission);
+  const canInteract = proctoring.enabled && proctoring.fullscreen;
 
   // Submit Confirmation Modal
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!canInteract) setShowSubmitModal(false);
+  }, [canInteract]);
 
   useEffect(() => {
     const runner = runnerRef.current;
@@ -156,7 +161,19 @@ const ActiveExam = ({ attemptId }) => {
     }, delay);
   };
 
+  const acceptsExamInput = () => canInteract && !submitInProgress.current &&
+    document.fullscreenElement === document.documentElement;
+
+  const openSubmitModal = () => {
+    if (acceptsExamInput()) setShowSubmitModal(true);
+  };
+
+  const selectQuestion = (index) => {
+    if (acceptsExamInput()) setCurrentQIndex(index);
+  };
+
   const handleAnswerChange = (value) => {
+    if (!acceptsExamInput()) return;
     const questionId = String(questions[currentQIndex]._id);
     const updated = { ...latestAnswers.current };
     if (value === undefined) delete updated[questionId];
@@ -168,7 +185,7 @@ const ActiveExam = ({ attemptId }) => {
 
   const handleToggleFlag = () => {
     const activeQ = questions[currentQIndex];
-    if (!activeQ) return;
+    if (!activeQ || !acceptsExamInput()) return;
 
     setFlagged({
       ...flagged,
@@ -253,8 +270,8 @@ const ActiveExam = ({ attemptId }) => {
             <button
               type="button"
               className="btn btn-primary-custom d-flex align-items-center gap-1 btn-sm px-3"
-              onClick={() => setShowSubmitModal(true)}
-              disabled={!proctoring.enabled || submitting}
+              onClick={openSubmitModal}
+              disabled={!canInteract || submitting}
             >
               <Send size={15} /> Finish & Submit
             </button>
@@ -268,7 +285,7 @@ const ActiveExam = ({ attemptId }) => {
 
       {/* Main Examination Body */}
       <div className="container-fluid py-4 flex-grow-1">
-        <div className={`exam-workspace${proctoring.enabled ? ' exam-workspace-active' : ''}`}>
+        <div className={`exam-workspace${canInteract ? ' exam-workspace-active' : ''}`}>
           {/* Active Question Panel */}
           <div className="exam-question-panel">
             <AlertMessage message={error} onClose={() => setError('')} />
@@ -281,7 +298,14 @@ const ActiveExam = ({ attemptId }) => {
               </div>
             )}
 
-            {currentQ && proctoring.enabled ? (
+            {proctoring.enabled && !proctoring.fullscreen && (
+              <div className="card custom-card p-4" role="status">
+                <h6 className="fw-bold mb-2">Return to fullscreen to continue</h6>
+                <p className="mb-0">Use <strong>Enter fullscreen</strong> in the exam header. The timer is still running.</p>
+              </div>
+            )}
+
+            {currentQ && canInteract ? (
               <div className="card custom-card p-4 p-md-5 mb-4 shadow-sm">
                 <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                   <div className="d-flex flex-wrap align-items-center gap-2">
@@ -348,7 +372,7 @@ const ActiveExam = ({ attemptId }) => {
                         <div
                           key={optIdx}
                           className={`option-card d-flex align-items-center gap-3 ${isSelected ? 'selected' : ''}`}
-                          onClick={() => !submitInProgress.current && handleAnswerChange(optIdx)}
+                          onClick={() => handleAnswerChange(optIdx)}
                         >
                           <div className="form-check">
                             <input
@@ -392,7 +416,7 @@ const ActiveExam = ({ attemptId }) => {
                       type="button"
                       className="btn btn-outline-custom d-flex align-items-center gap-1"
                       disabled={currentQIndex === 0}
-                      onClick={() => setCurrentQIndex(currentQIndex - 1)}
+                      onClick={() => selectQuestion(currentQIndex - 1)}
                     >
                       <ArrowLeft size={16} /> Previous
                     </button>
@@ -401,7 +425,7 @@ const ActiveExam = ({ attemptId }) => {
                       <button
                         type="button"
                         className="btn btn-primary-custom d-flex align-items-center gap-1"
-                        onClick={() => setCurrentQIndex(currentQIndex + 1)}
+                        onClick={() => selectQuestion(currentQIndex + 1)}
                       >
                         Next <ArrowRight size={16} />
                       </button>
@@ -409,7 +433,7 @@ const ActiveExam = ({ attemptId }) => {
                       <button
                         type="button"
                         className="btn btn-success d-flex align-items-center gap-1"
-                        onClick={() => setShowSubmitModal(true)}
+                        onClick={openSubmitModal}
                       >
                         <Send size={16} /> Submit Exam
                       </button>
@@ -421,7 +445,7 @@ const ActiveExam = ({ attemptId }) => {
           </div>
 
           {/* Question Palette Sidebar */}
-          {proctoring.enabled && <aside className="exam-sidebar" aria-label="Exam navigation">
+          {canInteract && <aside className="exam-sidebar" aria-label="Exam navigation">
             <div className="card custom-card p-4">
               <h6 className="fw-bold mb-3">Question Navigation Palette</h6>
 
@@ -452,7 +476,9 @@ const ActiveExam = ({ attemptId }) => {
                       type="button"
                       className={`btn btn-xs py-1 px-2 rounded-pill ${selectedSection === 'all' ? 'btn-primary' : 'btn-outline-secondary'}`}
                       style={{ fontSize: '0.75rem' }}
-                      onClick={() => setSelectedSection('all')}
+                      onClick={() => {
+                        if (acceptsExamInput()) setSelectedSection('all');
+                      }}
                     >
                       All ({questions.length})
                     </button>
@@ -467,6 +493,7 @@ const ActiveExam = ({ attemptId }) => {
                           className={`btn btn-xs py-1 px-2 rounded-pill ${selectedSection === p.title ? 'btn-primary' : 'btn-outline-secondary'}`}
                           style={{ fontSize: '0.75rem' }}
                           onClick={() => {
+                            if (!acceptsExamInput()) return;
                             setSelectedSection(p.title);
                             const firstIdx = questions.findIndex(
                               (q) => String(q.paperId) === String(p._id) || q.paperTitle === p.title
@@ -505,7 +532,7 @@ const ActiveExam = ({ attemptId }) => {
                       key={q._id || idx}
                       type="button"
                       className={btnClass}
-                      onClick={() => setCurrentQIndex(idx)}
+                      onClick={() => selectQuestion(idx)}
                       title={`Go to Question #${idx + 1}${q.subjectName ? ` - ${q.subjectName}` : ''}`}
                     >
                       {idx + 1}
@@ -518,7 +545,7 @@ const ActiveExam = ({ attemptId }) => {
               <button
                 type="button"
                 className="btn btn-primary-custom w-100 py-2 d-flex align-items-center justify-content-center gap-2"
-                onClick={() => setShowSubmitModal(true)}
+                onClick={openSubmitModal}
               >
                 <Send size={16} /> Finish Examination
               </button>
@@ -532,7 +559,7 @@ const ActiveExam = ({ attemptId }) => {
       )}
 
       {/* Submit Confirmation Modal */}
-      {showSubmitModal && (
+      {showSubmitModal && canInteract && (
         <div className="modal show d-block" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }}>
           <div className="modal-dialog modal-dialog-centered">
             <div className="modal-content border-0 shadow">
@@ -576,7 +603,9 @@ const ActiveExam = ({ attemptId }) => {
                 <button
                   type="button"
                   className="btn btn-primary-custom"
-                  onClick={handleSubmitExam}
+                  onClick={() => {
+                    if (acceptsExamInput()) void handleSubmitExam();
+                  }}
                   disabled={submitting}
                 >
                   {submitting ? 'Submitting & Evaluating...' : 'Confirm Submission'}

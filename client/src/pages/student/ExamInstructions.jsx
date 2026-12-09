@@ -155,7 +155,7 @@ const ExamInstructions = () => {
                 <CheckCircle2 size={18} className="text-success flex-shrink-0 mt-1" />
                 <div>
                   <strong>Exam proctoring.</strong> Use a browser with fullscreen and allow camera and microphone access. The browser checks for people in view and possible speech. Video and audio stay on your device. Reviewers receive timestamped events.
-                  Leaving fullscreen, hiding the exam tab, or switching away from the exam window can earn a warning. Your exam is automatically submitted on the third warning.
+                  Leaving fullscreen locks the questions until you return. The timer keeps running. Leaving fullscreen, hiding the exam tab, or switching away from the exam window can earn a warning. Your exam is automatically submitted on the third warning.
                 </div>
               </div>
 

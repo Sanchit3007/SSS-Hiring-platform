@@ -108,7 +108,8 @@ export function ExamDeviceProvider() {
       audioContext = new AudioContext();
       void audioContext.resume().catch(() => {});
       media = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        // Preserve nearby voices in the microphone input for speech detection.
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false },
         video: withCamera ? cameraConstraints() : false,
       });
       if (microphoneRequest.current !== request) return false;
@@ -258,6 +259,8 @@ export function ExamDeviceProvider() {
   }, [stream]);
 
   const requestFullscreen = useCallback(async () => {
+    const audioContext = microphoneContextRef.current;
+    if (audioContext?.state === 'suspended') void audioContext.resume().catch(() => {});
     if (document.fullscreenElement === document.documentElement) return true;
     const generation = fullscreenGeneration.current;
     try {

@@ -14,6 +14,7 @@ const eventTypes = [
   'second-person-detected',
   'person-detection-unavailable',
   'speech-detected',
+  'speech-monitoring-started',
   'speech-detection-unavailable',
   'microphone-unavailable',
   'microphone-interrupted',
