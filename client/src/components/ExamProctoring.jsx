@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Video } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useExamDevices } from './ExamDeviceSetup';
-import { isExamFullscreen } from '../utils/examFullscreen';
+import { hasExtendedDisplay, isExamFullscreen } from '../utils/examFullscreen';
 
 const cameraMessages = {
   idle: 'Camera off',
@@ -32,6 +32,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     microphone, microphoneStream, microphoneContext, microphoneIsReady, requestMicrophone } = useExamDevices();
   const [enabled, setEnabled] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [extendedDisplay, setExtendedDisplay] = useState(hasExtendedDisplay);
   const [fullscreenUnavailable, setFullscreenUnavailable] = useState(false);
   const [detectionUnavailable, setDetectionUnavailable] = useState(false);
   const [personDetectionUnavailable, setPersonDetectionUnavailable] = useState(false);
@@ -113,8 +114,10 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
   useEffect(() => {
     if (enabled || !ready || admittedAttemptId !== attemptId) return;
     const startMonitoring = () => {
+      const extended = hasExtendedDisplay();
+      setExtendedDisplay(extended);
       if (!document.hidden && cameraIsReady() && microphoneIsReady() &&
-        isExamFullscreen()) {
+        !extended && isExamFullscreen()) {
         setFullscreen(true);
         setEnabled(true);
       }
@@ -123,15 +126,23 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     document.addEventListener('fullscreenchange', startMonitoring);
     document.addEventListener('visibilitychange', startMonitoring);
     window.addEventListener('resize', startMonitoring);
+    window.screen.addEventListener?.('change', startMonitoring);
+    const displayTimer = setInterval(startMonitoring, focusCheckMs);
     return () => {
       document.removeEventListener('fullscreenchange', startMonitoring);
       document.removeEventListener('visibilitychange', startMonitoring);
       window.removeEventListener('resize', startMonitoring);
+      window.screen.removeEventListener?.('change', startMonitoring);
+      clearInterval(displayTimer);
     };
   }, [admittedAttemptId, attemptId, camera, cameraIsReady, enabled, microphone, microphoneIsReady, ready]);
 
   useEffect(() => {
-    if (enabled) report('monitoring-started');
+    if (!enabled) return;
+    report('monitoring-started');
+    const preventContextMenu = (event) => event.preventDefault();
+    document.addEventListener('contextmenu', preventContextMenu, true);
+    return () => document.removeEventListener('contextmenu', preventContextMenu, true);
   }, [enabled, report]);
 
   useEffect(() => {
@@ -201,6 +212,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     };
     const checkFocus = () => {
       lastFocusCheck = performance.now();
+      setExtendedDisplay(hasExtendedDisplay());
       onFullscreenChange();
       const focused = !document.hidden && document.hasFocus();
       if (suppressWarning()) {
@@ -224,6 +236,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', resume);
     window.addEventListener('resize', onFullscreenChange);
+    window.screen.addEventListener?.('change', checkFocus);
     const focusTimer = setInterval(checkFocus, focusCheckMs);
     focusFrame = requestAnimationFrame(checkVisibleFocus);
     return () => {
@@ -235,6 +248,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('focus', resume);
       window.removeEventListener('resize', onFullscreenChange);
+      window.screen.removeEventListener?.('change', checkFocus);
     };
   }, [enabled, report]);
 
@@ -413,7 +427,7 @@ export function useExamProctoring(attemptId, ready, submitInProgress, getAnswers
     };
   }, [enabled, microphone, microphoneContext, microphoneStream, report, speechRestart, submitInProgress]);
 
-  return { enabled, fullscreen, fullscreenUnavailable, camera, microphone, detectionUnavailable,
+  return { enabled, fullscreen, extendedDisplay, fullscreenUnavailable, camera, microphone, detectionUnavailable,
     personDetectionUnavailable, speechDetectionUnavailable, speechRecovering, deliveryFailed, warnings, syncWarnings, videoRef,
     enterFullscreen, connectCamera: () => requestExamDevice(requestCamera),
     connectMicrophone: () => {

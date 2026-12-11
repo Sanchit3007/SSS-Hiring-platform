@@ -5,7 +5,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import AlertMessage from '../../components/AlertMessage';
 import { ExamProctoringControls, ExamProctoringNotices, ExamWarnings, useExamProctoring } from '../../components/ExamProctoring';
 import ExamDeviceSetup, { useExamDevices } from '../../components/ExamDeviceSetup';
-import { isExamFullscreen } from '../../utils/examFullscreen';
+import { hasExtendedDisplay, isExamFullscreen } from '../../utils/examFullscreen';
 import {
   Clock,
   CheckCircle2,
@@ -60,7 +60,7 @@ const ActiveExam = ({ attemptId }) => {
   const [deadline, setDeadline] = useState(null);
   const [driveId, setDriveId] = useState(null);
   const proctoring = useExamProctoring(attemptId, Boolean(deadline) && !loading, submitInProgress, getProctoringAnswers, handleProctoringSubmission);
-  const canInteract = proctoring.enabled && proctoring.fullscreen;
+  const canInteract = proctoring.enabled && proctoring.fullscreen && !proctoring.extendedDisplay;
 
   // Submit Confirmation Modal
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -162,7 +162,7 @@ const ActiveExam = ({ attemptId }) => {
     }, delay);
   };
 
-  const acceptsExamInput = () => canInteract && !submitInProgress.current && isExamFullscreen();
+  const acceptsExamInput = () => canInteract && !submitInProgress.current && !hasExtendedDisplay() && isExamFullscreen();
 
   const openSubmitModal = () => {
     if (acceptsExamInput()) setShowSubmitModal(true);
@@ -298,7 +298,14 @@ const ActiveExam = ({ attemptId }) => {
               </div>
             )}
 
-            {proctoring.enabled && !proctoring.fullscreen && (
+            {proctoring.enabled && proctoring.extendedDisplay && (
+              <div className="card custom-card p-4" role="status">
+                <h6 className="fw-bold mb-2">Use one display to continue</h6>
+                <p className="mb-0">Disconnect or disable your extra displays. The timer is still running.</p>
+              </div>
+            )}
+
+            {proctoring.enabled && !proctoring.extendedDisplay && !proctoring.fullscreen && (
               <div className="card custom-card p-4" role="status">
                 <h6 className="fw-bold mb-2">Return to fullscreen to continue</h6>
                 <p className="mb-0">Close Split View if it’s open, then use <strong>Enter fullscreen</strong> in the exam header. The timer is still running.</p>

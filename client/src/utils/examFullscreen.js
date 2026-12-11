@@ -1,5 +1,9 @@
 const minimumScreenCoverage = 0.85;
 
+export function hasExtendedDisplay() {
+  return window.screen.isExtended === true;
+}
+
 export function isExamFullscreen() {
   if (document.fullscreenElement !== document.documentElement) return false;
 

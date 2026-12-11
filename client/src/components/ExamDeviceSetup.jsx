@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import ExamCameraCheck from './ExamCameraCheck';
-import { isExamFullscreen } from '../utils/examFullscreen';
+import { hasExtendedDisplay, isExamFullscreen } from '../utils/examFullscreen';
 
 const ExamDevices = createContext(null);
 export const useExamDevices = () => useContext(ExamDevices);
@@ -297,6 +297,7 @@ export default function ExamDeviceSetup({ onReady, onDeviceDenied, resume = fals
   const switchingCamera = camera === 'switching';
   const requestingDevices = camera === 'requesting' || microphone === 'requesting';
   const devicesConnected = (camera === 'active' || switchingCamera) && microphone === 'active';
+  const displayError = 'Use one display for the exam. Disconnect or disable your extra displays, then try again.';
 
   useEffect(() => {
     mounted.current = true;
@@ -309,11 +310,19 @@ export default function ExamDeviceSetup({ onReady, onDeviceDenied, resume = fals
 
   const allowDevices = async () => {
     setError('');
+    if (hasExtendedDisplay()) {
+      setError(displayError);
+      return;
+    }
     if (!await requestDevices() && mounted.current) onDeviceDenied();
   };
 
   const openExam = async () => {
     setError('');
+    if (hasExtendedDisplay()) {
+      setError(displayError);
+      return;
+    }
     if (!cameraIsReady() || !microphoneIsReady()) {
       onDeviceDenied();
       return;
@@ -325,7 +334,10 @@ export default function ExamDeviceSetup({ onReady, onDeviceDenied, resume = fals
       return;
     }
     setRequestingFullscreen(false);
-    if (!entered) {
+    if (hasExtendedDisplay()) {
+      if (entered) void exitFullscreen();
+      setError(displayError);
+    } else if (!entered) {
       setError('Fullscreen could not open. Use a browser that supports fullscreen and try again.');
     } else if (!cameraIsReady() || !microphoneIsReady()) {
       void exitFullscreen();
